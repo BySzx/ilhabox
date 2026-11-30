@@ -2,6 +2,7 @@
 //! on the test phone over the USB cable. Personal features of the Ilha are not part of this app.
 
 mod adb;
+mod audio;
 mod bus;
 mod clima;
 mod clima_fontes;

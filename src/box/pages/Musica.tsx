@@ -1,20 +1,40 @@
-import { Music2, Pause, Play, SkipBack, SkipForward } from "lucide-solid";
-import { createEffect, createMemo, For, on, Show, type JSX } from "solid-js";
-import { cmd } from "../../lib/api";
+import { ChevronLeft, ChevronRight, Music2, Pause, Play, SkipBack, SkipForward, Volume2, VolumeX } from "lucide-solid";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { cmd, onViz } from "../../lib/api";
+import { rgba } from "../../lib/color";
 import { lineAt } from "../../lib/lrc";
-import { art, control, lyrics, lyricsNote, media, position, setMedia } from "../../lib/state";
+import { art, artColor, control, lyrics, lyricsDetail, lyricsNote, media, position, setMedia, sys } from "../../lib/state";
+import { feedback } from "../ui";
 
 const mmss = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
-export function Musica(): JSX.Element {
+const VIEWS = ["letra", "visual", "mixer"] as const;
+type View = (typeof VIEWS)[number];
+const NAMES: Record<View, string> = { letra: "Letra", visual: "Visualizador", mixer: "Mixer" };
+
+const saved = (): View => {
+  try {
+    const v = localStorage.getItem("musica-vista") as View | null;
+    return v && VIEWS.includes(v) ? v : "letra";
+  } catch {
+    return "letra";
+  }
+};
+
+/** Where a tap landed along a bar, 0–100. */
+const along = (ev: MouseEvent) => {
+  const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+  return Math.round(Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * 100);
+};
+
+function Letra(): JSX.Element {
   let box!: HTMLDivElement;
   const synced = createMemo(() => lyrics().some((l) => l.t >= 0));
   const idx = createMemo(() => (synced() ? lineAt(lyrics(), position() + 250) : -1));
 
-  // Keeps the sung line in the middle of the lyrics column (plain lyrics just scroll by hand).
   createEffect(
     on(idx, (i) => {
       if (!synced()) return;
@@ -22,6 +42,189 @@ export function Musica(): JSX.Element {
       if (el) box.scrollTo({ top: el.offsetTop - box.clientHeight / 2 + el.clientHeight / 2, behavior: "smooth" });
     }),
   );
+
+  return (
+    <Show when={media.active} fallback={<div class="side-empty dim">Nada tocando</div>}>
+      <Show
+        when={lyrics().length}
+        fallback={
+          <div class="side-empty">
+            <span class="dim">{lyricsNote() || "Buscando a letra…"}</span>
+            <Show when={lyricsDetail()}>
+              <small class="lyrics-why">{lyricsDetail()}</small>
+            </Show>
+          </div>
+        }
+      >
+        <div class="lyrics" classList={{ plain: !synced() }} ref={box}>
+          <For each={lyrics()}>{(l, i) => <p classList={{ on: i() === idx(), past: i() < idx() }}>{l.text || "♪"}</p>}</For>
+        </div>
+      </Show>
+    </Show>
+  );
+}
+
+function Visualizador(): JSX.Element {
+  let canvas!: HTMLCanvasElement;
+  const [erro, setErro] = createSignal("");
+  let target: number[] = [];
+  let shown: number[] = [];
+  let peaks: number[] = [];
+  let last = 0;
+
+  const ask = () =>
+    void cmd<{ erro?: string }>("visualizador")
+      .then((r) => setErro(r?.erro ?? ""))
+      .catch(() => undefined);
+
+  onMount(() => {
+    ask();
+    const keep = window.setInterval(ask, 3000);
+    const off = onViz((b) => {
+      target = b;
+      last = performance.now();
+    });
+    let frame = 0;
+    const draw = () => {
+      frame = requestAnimationFrame(draw);
+      const w = canvas.clientWidth;
+      const h = canvas.clientHeight;
+      if (!w || !h) return;
+      const dpr = window.devicePixelRatio || 1;
+      if (canvas.width !== Math.round(w * dpr)) {
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+      }
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      const stale = performance.now() - last > 400;
+      const n = target.length || 28;
+      for (let i = 0; i < n; i++) {
+        const want = stale ? 0 : (target[i] ?? 0);
+        const cur = shown[i] ?? 0;
+        shown[i] = want > cur ? cur + (want - cur) * 0.6 : cur + (want - cur) * 0.12;
+        peaks[i] = Math.max(shown[i], (peaks[i] ?? 0) - 0.008);
+      }
+      shown.length = peaks.length = n;
+      const gap = 5;
+      const bw = (w - gap * (n - 1)) / n;
+      const c = artColor();
+      const grad = ctx.createLinearGradient(0, h, 0, 0);
+      grad.addColorStop(0, rgba(c, 0.95));
+      grad.addColorStop(1, "rgba(255,255,255,0.95)");
+      for (let i = 0; i < n; i++) {
+        const x = i * (bw + gap);
+        const bh = Math.max(4, shown[i] * (h - 14));
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.roundRect(x, h - bh, bw, bh, Math.min(6, bw / 2));
+        ctx.fill();
+        ctx.fillStyle = "rgba(255,255,255,0.85)";
+        ctx.fillRect(x, h - Math.max(4, peaks[i] * (h - 14)) - 7, bw, 3);
+      }
+    };
+    frame = requestAnimationFrame(draw);
+    onCleanup(() => {
+      cancelAnimationFrame(frame);
+      window.clearInterval(keep);
+      off();
+    });
+  });
+
+  return (
+    <div class="viz">
+      <canvas ref={canvas} />
+      <Show when={erro()}>
+        <small class="viz-err dim">Não consegui ouvir o som do PC: {erro()}</small>
+      </Show>
+    </div>
+  );
+}
+
+type Row = { nome: string; volume: number; mudo: boolean; nivel: number };
+
+function Mixer(): JSX.Element {
+  const [rows, setRows] = createSignal<Row[]>([]);
+  const [erro, setErro] = createSignal("");
+  let busy = false;
+  const load = () => {
+    if (busy) return;
+    void cmd<Row[]>("mixer")
+      .then((r) => {
+        setRows(r ?? []);
+        setErro("");
+      })
+      .catch((e) => setErro(e instanceof Error ? e.message : String(e)));
+  };
+  const set = (nome: string, args: { volume?: number; mudo?: boolean }) => {
+    setRows((l) => l.map((r) => (r.nome === nome ? { ...r, ...args } : r)));
+    busy = true;
+    void cmd<Row[]>("mixer_set", { nome, ...args })
+      .then((r) => r && setRows(r))
+      .catch(feedback)
+      .finally(() => (busy = false));
+  };
+  const master = () => sys()?.volume;
+  const setMaster = (args: { nivel?: number; mudo?: boolean }) => void cmd("volume", args).catch(feedback);
+
+  onMount(() => {
+    load();
+    const t = window.setInterval(load, 700);
+    onCleanup(() => window.clearInterval(t));
+  });
+
+  return (
+    <div class="mixer">
+      <Show when={master()}>
+        {(m) => (
+          <div class="mix-row main">
+            <button class="mix-mute" classList={{ off: m().mudo }} onClick={() => setMaster({ mudo: !m().mudo })} aria-label="Mudo">
+              <Show when={!m().mudo} fallback={<VolumeX size={18} />}>
+                <Volume2 size={18} />
+              </Show>
+            </button>
+            <b>PC</b>
+            <div class="mix-bar" onClick={(ev) => setMaster({ nivel: along(ev) })}>
+              <i style={{ width: `${m().nivel}%` }} />
+            </div>
+            <span class="mono dim">{Math.round(m().nivel)}</span>
+          </div>
+        )}
+      </Show>
+      <For each={rows()} fallback={<div class="side-empty dim">{erro() || "Nenhum programa com som agora"}</div>}>
+        {(r) => (
+          <div class="mix-row" classList={{ muted: r.mudo }}>
+            <button class="mix-mute" classList={{ off: r.mudo }} onClick={() => set(r.nome, { mudo: !r.mudo })} aria-label={`Mudo ${r.nome}`}>
+              <Show when={!r.mudo} fallback={<VolumeX size={18} />}>
+                <Volume2 size={18} />
+              </Show>
+            </button>
+            <b>{r.nome}</b>
+            <div class="mix-bar" onClick={(ev) => set(r.nome, { volume: along(ev) })}>
+              <i style={{ width: `${r.volume}%` }} />
+              <em style={{ width: `${r.mudo ? 0 : (r.nivel * r.volume) / 100}%` }} />
+            </div>
+            <span class="mono dim">{r.volume}</span>
+          </div>
+        )}
+      </For>
+    </div>
+  );
+}
+
+export function Musica(): JSX.Element {
+  const [view, setView] = createSignal<View>(saved());
+  const go = (step: number) => {
+    const v = VIEWS[(VIEWS.indexOf(view()) + step + VIEWS.length) % VIEWS.length];
+    setView(v);
+    try {
+      localStorage.setItem("musica-vista", v);
+    } catch {
+      /* ignore */
+    }
+  };
 
   const seek = (ev: MouseEvent) => {
     const bar = ev.currentTarget as HTMLElement;
@@ -75,14 +278,32 @@ export function Musica(): JSX.Element {
             </button>
           </div>
         </div>
-        <div class="lyrics" classList={{ plain: lyrics().length > 0 && !synced() }} ref={box}>
-          <For each={lyrics()} fallback={<div class="no-lyrics dim">{lyricsNote() || "Buscando a letra…"}</div>}>
-            {(l, i) => (
-              <p classList={{ on: i() === idx(), past: i() < idx() }}>{l.text || "♪"}</p>
-            )}
-          </For>
-        </div>
       </Show>
+      <div class="music-side">
+        <div class="side-head">
+          <button class="round ghost small" onClick={() => go(-1)} aria-label="Anterior">
+            <ChevronLeft size={20} />
+          </button>
+          <b>{NAMES[view()]}</b>
+          <div class="side-dots">
+            <For each={VIEWS}>{(v) => <i classList={{ on: v === view() }} />}</For>
+          </div>
+          <button class="round ghost small" onClick={() => go(1)} aria-label="Próximo">
+            <ChevronRight size={20} />
+          </button>
+        </div>
+        <div class="side-body">
+          <Show when={view() === "letra"}>
+            <Letra />
+          </Show>
+          <Show when={view() === "visual"}>
+            <Visualizador />
+          </Show>
+          <Show when={view() === "mixer"}>
+            <Mixer />
+          </Show>
+        </div>
+      </div>
     </div>
   );
 }

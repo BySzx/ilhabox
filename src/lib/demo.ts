@@ -124,6 +124,15 @@ export function seed(f: Fire): void {
     }), 300);
 }
 
+let mixer = [
+  { nome: "Spotify", volume: 80, mudo: false },
+  { nome: "Chrome", volume: 100, mudo: false },
+  { nome: "Teams", volume: 65, mudo: false },
+  { nome: "WhatsApp", volume: 100, mudo: true },
+  { nome: "Sons do sistema", volume: 50, mudo: false },
+];
+let vizTimer = 0;
+
 export function demoCmd(name: string, args: Record<string, unknown>): unknown {
   const now = Date.now();
   const pauseAll = () => entries.forEach((e) => {
@@ -165,7 +174,14 @@ export function demoCmd(name: string, args: Record<string, unknown>): unknown {
   else if (name === "config_set") {
     config = args as unknown as Config;
     fire("config", config);
+  } else if (name === "mixer" || name === "mixer_set") {
+    if (name === "mixer_set") mixer = mixer.map((m) => (m.nome === args.nome ? { ...m, ...(args.volume != null ? { volume: Number(args.volume) } : {}), ...(args.mudo != null ? { mudo: Boolean(args.mudo) } : {}) } : m));
+    return mixer.map((m) => ({ ...m, nivel: m.mudo ? 0 : Math.round(Math.random() * m.volume * 0.8) }));
+  } else if (name === "visualizador") {
+    if (!vizTimer) vizTimer = window.setInterval(() => fire("viz", Array.from({ length: 28 }, (_, i) => Math.max(0, Math.min(1, 0.75 - i * 0.018 + Math.sin(Date.now() / 180 + i * 0.7) * 0.18 + Math.random() * 0.12)))), 33);
+    return {};
   } else if (name === "lyrics") {
+    if (new URLSearchParams(location.search).has("semletra")) return { sem: "lrclib: sem conexão (a rede pode estar bloqueando) · NetEase: não tem · Kugou: não tem · lyrics.ovh: respondeu 503" };
     return { synced: Array.from({ length: 12 }, (_, i) => `[00:${String(40 + i * 4).padStart(2, "0")}.00]Linha ${i + 1} da letra de exemplo`).join("\n") };
   }
   entries = entries.map(refresh);

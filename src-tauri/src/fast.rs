@@ -13,7 +13,8 @@ use std::thread;
 use std::time::Duration;
 
 pub const PORT: u16 = 8778;
-static SUBS: Mutex<Vec<SyncSender<String>>> = Mutex::new(Vec::new());
+/// Open streams; the flag marks the panel page (the phone service only wants the pointer).
+static SUBS: Mutex<Vec<(SyncSender<String>, bool)>> = Mutex::new(Vec::new());
 /// Open streams of the phone's accessibility service (the mouse in the other apps).
 static SERVICE: AtomicUsize = AtomicUsize::new(0);
 
@@ -34,8 +35,17 @@ impl Drop for ServiceGuard {
 
 /// Sends one event to every open pointer stream.
 pub fn send(json: &str) {
+    deliver(json, false);
+}
+
+/// Sends one event only to the panel page (the audio visualizer).
+pub fn send_panel(json: &str) {
+    deliver(json, true);
+}
+
+fn deliver(json: &str, panel_only: bool) {
     let line = format!("data: {json}\n\n");
-    SUBS.lock().retain(|tx| !matches!(tx.try_send(line.clone()), Err(TrySendError::Disconnected(_) | TrySendError::Full(_))));
+    SUBS.lock().retain(|(tx, panel)| (panel_only && !panel) || !matches!(tx.try_send(line.clone()), Err(TrySendError::Disconnected(_) | TrySendError::Full(_))));
 }
 
 fn serve(stream: TcpStream, key: &str) -> std::io::Result<()> {
@@ -59,13 +69,14 @@ fn serve(stream: TcpStream, key: &str) -> std::io::Result<()> {
     }
     w.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nConnection: keep-alive\r\n\r\nretry: 1000\n\n")?;
     w.flush()?;
-    let _guard = (param("de") == Some("mouse")).then(|| {
+    let service = param("de") == Some("mouse");
+    let _guard = service.then(|| {
         SERVICE.fetch_add(1, Ordering::SeqCst);
         bus::keep("mouse-servico", json!({ "conectado": true }));
         ServiceGuard
     });
     let (tx, rx) = sync_channel(256);
-    SUBS.lock().push(tx);
+    SUBS.lock().push((tx, !service));
     loop {
         let chunk = match rx.recv_timeout(Duration::from_secs(15)) {
             Ok(l) => l,

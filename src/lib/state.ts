@@ -41,6 +41,8 @@ export const [artColor, setArtColor] = createSignal<RGB>(QUIET);
 export const [lyrics, setLyrics] = createSignal<Line[]>([]);
 /** Why there are no lyrics, when there are none. */
 export const [lyricsNote, setLyricsNote] = createSignal("");
+/** What each lyrics site answered, when none had the song. */
+export const [lyricsDetail, setLyricsDetail] = createSignal("");
 export const [now, setNow] = createSignal(Date.now());
 
 export function position(at = now()): number {
@@ -55,16 +57,20 @@ async function loadLyrics(): Promise<void> {
   lyricKey = k;
   setLyrics([]);
   setLyricsNote("");
+  setLyricsDetail("");
   if (!media.artist.trim() || /whatsapp/i.test(media.app)) return void setLyricsNote("Sem letra para este áudio");
   const same = () => k === `${media.title}\u0001${media.artist}`;
   try {
-    const r = await cmd<{ synced?: string; plain?: string }>("lyrics", {
+    const r = await cmd<{ synced?: string; plain?: string; sem?: string }>("lyrics", {
       artist: media.artist, title: media.title, album: media.album, durationS: Math.round(media.durationMs / 1000),
     });
     if (!same()) return;
     if (r.synced) setLyrics(parseLrc(r.synced));
     else if (r.plain) setLyrics(r.plain.split(/\r?\n/).map((text) => ({ t: -1, text })));
-    else setLyricsNote("Nenhum site de letras tem essa música");
+    else {
+      setLyricsNote("Nenhum site de letras tem essa música");
+      setLyricsDetail(r.sem ?? "");
+    }
   } catch (e) {
     if (!same()) return;
     // The PC's network blocks the lyrics site: the phone may reach it through its own connection.

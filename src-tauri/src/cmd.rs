@@ -1,6 +1,6 @@
 //! Every action the phone or the settings window can ask for, by name (POST /api/cmd/{name}).
 
-use crate::{adb, clima, config, lyrics, media, pc, ponto, sys, update, watch, whats, work};
+use crate::{adb, audio, clima, config, lyrics, media, pc, ponto, sys, update, watch, whats, work};
 use serde_json::{json, Value};
 use tauri::AppHandle;
 
@@ -112,6 +112,9 @@ pub fn run(app: &AppHandle, name: &str, args: Value) -> Result<Value, String> {
             Ok(out)
         }
         "abrir_ticket" => watch::open_ticket(&str_arg(&args, "numero")).map(|_| Value::Null),
+        "mixer" => audio::mixer(),
+        "mixer_set" => audio::mixer_set(&str_arg(&args, "nome"), args.get("volume").and_then(Value::as_f64), args.get("mudo").and_then(Value::as_bool)),
+        "visualizador" => audio::want_visualizer(),
         "volume" => sys::set_volume(args.get("nivel").and_then(Value::as_f64), args.get("mudo").and_then(Value::as_bool)),
         "mouse_diag" => adb::mouse_diag().map(|t| json!({ "texto": t })),
         "ponto_salvar" => ponto::save(&str_arg(&args, "matricula"), &str_arg(&args, "senha")),
