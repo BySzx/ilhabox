@@ -31,6 +31,8 @@ import android.webkit.WebViewClient;
 public class Main extends Activity {
     static final String ORIGIN = "http://127.0.0.1:8777";
     private static Main current;
+    /** The panel is the app on screen; when another app covers it, the page must ignore the PC mouse. */
+    private static volatile boolean front;
 
     private WebView web;
     private String loadedKey = null;
@@ -101,8 +103,15 @@ public class Main extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        front = true;
         immersive();
         reloadIfKeyChanged();
+    }
+
+    @Override
+    protected void onPause() {
+        front = false;
+        super.onPause();
     }
 
     @Override
@@ -150,6 +159,11 @@ public class Main extends Activity {
 
     /** What the page can ask of the phone itself. */
     final class Bridge {
+        @JavascriptInterface
+        public boolean front() {
+            return front;
+        }
+
         @JavascriptInterface
         public void home() {
             ui.post(Main.this::goHome);

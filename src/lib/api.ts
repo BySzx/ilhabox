@@ -108,5 +108,5 @@ export function onPointer(fn: (v: unknown) => void): void {
 }
 
 /** The Android shell's bridge (absent in the PC window and in a desktop browser). */
-type Bridge = { home(): void; vibrate(ms: number): void; version(): string; dim?(on: boolean): void };
+type Bridge = { home(): void; vibrate(ms: number): void; version(): string; dim?(on: boolean): void; front?(): boolean };
 export const phone: Bridge | undefined = (window as unknown as { IlhaBoxApp?: Bridge }).IlhaBoxApp;

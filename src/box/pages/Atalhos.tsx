@@ -66,29 +66,20 @@ export function Atalhos(): JSX.Element {
   const [picked, setPicked] = createSignal<string | null>(null);
   const [sheet, setSheet] = createSignal<{ a: Atalho; index: number } | null>(null);
   const home = () => (phone ? phone.home() : void cmd("celular_home").catch(feedback));
-  // Two taps: the first arms it for 3 s, the second does it (a brush of the finger never does).
-  const [armed, setArmed] = createSignal<string | null>(null);
-  let armT = 0;
-  const twoTaps = (id: string, go: () => void) => () => {
-    if (armed() !== id) {
-      setArmed(id);
-      clearTimeout(armT);
-      armT = window.setTimeout(() => setArmed(null), 3000);
-      return;
-    }
-    setArmed(null);
-    go();
-  };
-  const shutdown = twoTaps("sys:desligar", () => void cmd("desligar_pc").then(() => note("Desligando o PC…"), feedback));
+  // What can't be undone asks first, in a box with its own button: two quick taps on the tile never do it.
+  const [ask, setAsk] = createSignal<{ title: string; text: string; ok: string; danger?: boolean; go: () => void } | null>(null);
+  const shutdown = () =>
+    setAsk({ title: "Desligar o PC agora?", text: "Pausa o apontamento em andamento e desliga na hora.", ok: "Desligar", danger: true, go: () => void cmd("desligar_pc").then(() => note("Desligando o PC…"), feedback) });
   const [punching, setPunching] = createSignal(false);
-  const punch = twoTaps("sys:ponto", () => {
+  const punch = () => setAsk({ title: "Bater o ponto agora?", text: "Abre a Batida Online, preenche e aperta Bater Ponto.", ok: "Bater ponto", go: doPunch });
+  const doPunch = () => {
     if (punching()) return;
     setPunching(true);
     note("Batendo o ponto…");
     void cmd<{ msg: string }>("bater_ponto")
       .then((r) => note(r.msg), feedback)
       .finally(() => setPunching(false));
-  });
+  };
   const lastPunch = () => {
     const em = ponto()?.ultimo?.em;
     if (!em) return null;
@@ -117,17 +108,17 @@ export function Atalhos(): JSX.Element {
       {
         id: "sys:desligar",
         icon: Power,
-        title: armed() === "sys:desligar" ? "Toque de novo" : "Desligar PC",
-        sub: armed() === "sys:desligar" ? "pra desligar agora" : "pausa o apontamento e desliga",
-        cls: armed() === "sys:desligar" ? "sys power armed" : "sys power",
+        title: "Desligar PC",
+        sub: "pausa o apontamento e desliga",
+        cls: "sys power",
         run: shutdown,
       },
       {
         id: "sys:ponto",
         icon: Fingerprint,
-        title: punching() ? "Batendo…" : armed() === "sys:ponto" ? "Toque de novo" : "Bater ponto",
-        sub: armed() === "sys:ponto" ? "pra registrar agora" : ponto()?.salvo === false ? "salve matrícula e senha nos Ajustes do PC" : (lastPunch() ?? "Ahgora · Batida Online"),
-        cls: armed() === "sys:ponto" ? "sys ponto armed" : ponto()?.salvo === false ? "sys ponto off" : "sys ponto",
+        title: punching() ? "Batendo…" : "Bater ponto",
+        sub: ponto()?.salvo === false ? "salve matrícula e senha nos Ajustes do PC" : (lastPunch() ?? "Ahgora · Batida Online"),
+        cls: ponto()?.salvo === false ? "sys ponto off" : "sys ponto",
         run: punch,
       },
       {
@@ -257,6 +248,32 @@ export function Atalhos(): JSX.Element {
         </Show>
       </div>
       <Show when={sheet()}>{(s) => <AtalhoSheet a={s().a} index={s().index} close={() => setSheet(null)} />}</Show>
+      <Show when={ask()}>
+        {(q) => (
+          <div class="sheet-bg" onClick={() => setAsk(null)}>
+            <div class="sheet confirm" onClick={(e) => e.stopPropagation()}>
+              <b>{q().title}</b>
+              <span class="dim">{q().text}</span>
+              <div class="confirm-row">
+                <button class="btn ghost" onClick={() => setAsk(null)}>
+                  Cancelar
+                </button>
+                <button
+                  class="btn"
+                  classList={{ danger: !!q().danger }}
+                  onClick={() => {
+                    const go = q().go;
+                    setAsk(null);
+                    go();
+                  }}
+                >
+                  {q().ok}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </Show>
     </div>
   );
 }

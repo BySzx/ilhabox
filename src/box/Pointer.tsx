@@ -1,5 +1,5 @@
 import { createSignal, onMount, Show, type JSX } from "solid-js";
-import { onPointer } from "../lib/api";
+import { onPointer, phone } from "../lib/api";
 import { go, page } from "./App";
 
 type Ev =
@@ -100,8 +100,11 @@ export function Pointer(): JSX.Element {
   onMount(() =>
     onPointer((raw) => {
       const e = raw as Ev;
-      if (e.t === "off") {
+      // Another app (EasyPac…) covers the panel: the phone's mouse service handles it, and a click
+      // here would land on whatever button sits behind it.
+      if (e.t === "off" || phone?.front?.() === false) {
         stop();
+        drag = null;
         return void setShown(false);
       }
       if (e.t === "on" || e.t === "move") {
