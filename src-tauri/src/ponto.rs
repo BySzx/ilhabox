@@ -2,8 +2,8 @@
 //! extension's own page opens in a browser tab, matrícula and senha are filled through UI Automation
 //! (straight into those two fields, never typed into whatever window is in front), "Bater Ponto" is
 //! pressed, the answer is read back and the tab closed. Only when the user taps it; nothing is
-//! scheduled. The password lives in the Windows Credential Manager: not in the app files, never sent
-//! to the phone, never returned by any command.
+//! scheduled. Matrícula and senha are kept encrypted with Windows DPAPI (only this Windows user on this
+//! PC can open them), never sent to the phone, never returned by any command.
 
 use crate::{bus, diag, pc, watch};
 use parking_lot::Mutex;
@@ -13,9 +13,10 @@ use std::process::Command;
 use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant};
-use windows::core::{BSTR, HSTRING, PWSTR};
-use windows::Win32::Foundation::{HWND, LPARAM};
-use windows::Win32::Security::Credentials::{CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC};
+use windows::core::{BSTR, HSTRING};
+use windows::Win32::Foundation::{LocalFree, HLOCAL, HWND, LPARAM};
+use windows::Win32::Security::Credentials::{CredDeleteW, CredFree, CredReadW, CREDENTIALW, CRED_TYPE_GENERIC};
+use windows::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern, IUIAutomationValuePattern, TreeScope_Descendants, UIA_ButtonControlTypeId,
@@ -28,31 +29,51 @@ const TARGET: &str = "IlhaBox/ponto-ahgora";
 
 // ---------------------------------------------------------------- credentials
 
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
+static LAST: Mutex<Option<Value>> = Mutex::new(None);
+static DIR: OnceLock<PathBuf> = OnceLock::new();
+
+fn file(name: &str) -> Option<PathBuf> {
+    DIR.get().map(|d| d.join(name))
+}
+
+/// Encrypted with Windows DPAPI for this Windows user: the file is useless on another account or PC.
+fn protect(plain: &[u8]) -> Result<Vec<u8>, String> {
+    unsafe {
+        let input = CRYPT_INTEGER_BLOB { cbData: plain.len() as u32, pbData: plain.as_ptr() as *mut u8 };
+        let mut out = CRYPT_INTEGER_BLOB::default();
+        CryptProtectData(&input, &HSTRING::from("IlhaBox ponto"), None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out).map_err(|e| e.message())?;
+        let v = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+        LocalFree(Some(HLOCAL(out.pbData as _)));
+        Ok(v)
+    }
+}
+
+fn unprotect(data: &[u8]) -> Result<Vec<u8>, String> {
+    unsafe {
+        let input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
+        let mut out = CRYPT_INTEGER_BLOB::default();
+        CryptUnprotectData(&input, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out).map_err(|e| e.message())?;
+        let v = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+        LocalFree(Some(HLOCAL(out.pbData as _)));
+        Ok(v)
+    }
 }
 
 pub fn save(matricula: &str, senha: &str) -> Result<Value, String> {
-    let (matricula, senha) = (matricula.trim(), senha);
+    let matricula = matricula.trim();
     if matricula.is_empty() || senha.is_empty() {
         return Err("preencha matrícula e senha".into());
     }
-    let mut target = wide(TARGET);
-    let mut user = wide(matricula);
-    let mut blob: Vec<u8> = senha.encode_utf16().flat_map(u16::to_le_bytes).collect();
-    let cred = CREDENTIALW {
-        Type: CRED_TYPE_GENERIC,
-        TargetName: PWSTR(target.as_mut_ptr()),
-        CredentialBlobSize: blob.len() as u32,
-        CredentialBlob: blob.as_mut_ptr(),
-        Persist: CRED_PERSIST_LOCAL_MACHINE,
-        UserName: PWSTR(user.as_mut_ptr()),
-        ..Default::default()
-    };
-    let r = unsafe { CredWriteW(&cred, 0) };
-    blob.iter_mut().for_each(|b| *b = 0);
-    r.map_err(|e| format!("não consegui guardar no Windows: {}", e.message()))?;
-    Ok(publish())
+    let path = file("ponto.cred").ok_or("pasta do app indisponível")?;
+    let mut plain = json!({ "matricula": matricula, "senha": senha }).to_string().into_bytes();
+    let sealed = protect(&plain);
+    plain.iter_mut().for_each(|b| *b = 0);
+    std::fs::write(&path, sealed.map_err(|e| format!("não consegui proteger a senha: {e}"))?).map_err(|e| format!("não consegui gravar: {e}"))?;
+    match read() {
+        Ok((m, _)) if m == matricula => Ok(publish()),
+        Ok(_) => Err("gravei, mas li outra matrícula de volta".into()),
+        Err(e) => Err(format!("gravei, mas não consegui ler de volta: {e}")),
+    }
 }
 
 fn publish() -> Value {
@@ -62,11 +83,27 @@ fn publish() -> Value {
 }
 
 pub fn forget() -> Result<Value, String> {
+    if let Some(p) = file("ponto.cred") {
+        let _ = std::fs::remove_file(p);
+    }
     let _ = unsafe { CredDeleteW(&HSTRING::from(TARGET), CRED_TYPE_GENERIC, None) };
     Ok(publish())
 }
 
-fn read() -> Option<(String, String)> {
+fn read() -> Result<(String, String), String> {
+    if let Some(data) = file("ponto.cred").and_then(|p| std::fs::read(p).ok()) {
+        let plain = unprotect(&data).map_err(|e| format!("não consegui abrir a senha salva: {e}"))?;
+        let v: Value = serde_json::from_slice(&plain).map_err(|e| e.to_string())?;
+        return match (v["matricula"].as_str(), v["senha"].as_str()) {
+            (Some(m), Some(s)) => Ok((m.into(), s.into())),
+            _ => Err("arquivo da senha inválido".into()),
+        };
+    }
+    legacy().ok_or_else(|| "matrícula e senha ainda não salvas".into())
+}
+
+/// 0.4.4 kept it in the Credential Manager.
+fn legacy() -> Option<(String, String)> {
     unsafe {
         let mut p: *mut CREDENTIALW = std::ptr::null_mut();
         CredReadW(&HSTRING::from(TARGET), CRED_TYPE_GENERIC, None, &mut p).ok()?;
@@ -80,15 +117,11 @@ fn read() -> Option<(String, String)> {
     }
 }
 
-static LAST: Mutex<Option<Value>> = Mutex::new(None);
-static FILE: OnceLock<PathBuf> = OnceLock::new();
-
 pub fn init(dir: &Path) {
-    let f = dir.join("ponto.json");
-    if let Some(v) = std::fs::read_to_string(&f).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
+    let _ = DIR.set(dir.to_path_buf());
+    if let Some(v) = file("ponto.json").and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
         *LAST.lock() = Some(v);
     }
-    let _ = FILE.set(f);
     publish();
 }
 
@@ -96,8 +129,9 @@ pub fn init(dir: &Path) {
 pub fn status() -> Value {
     let cred = read();
     json!({
-        "matricula": cred.as_ref().map(|c| c.0.clone()),
-        "salvo": cred.is_some(),
+        "matricula": cred.as_ref().ok().map(|c| c.0.clone()),
+        "salvo": cred.is_ok(),
+        "erro": cred.as_ref().err(),
         "navegador": find_extension().map(|e| format!("{} ({})", e.browser, e.profile)),
         "ultimo": LAST.lock().clone(),
     })
@@ -245,7 +279,7 @@ fn finish(ok: bool, msg: String) -> Result<Value, String> {
     diag::log(&format!("ponto: {msg}"));
     if ok {
         let v = json!({ "em": pc::now_ms(), "msg": msg });
-        if let Some(f) = FILE.get() {
+        if let Some(f) = file("ponto.json") {
             let _ = std::fs::write(f, v.to_string());
         }
         *LAST.lock() = Some(v);
@@ -258,7 +292,7 @@ fn finish(ok: bool, msg: String) -> Result<Value, String> {
 
 /// One clock-in. Blocks for up to ~25 s.
 pub fn punch() -> Result<Value, String> {
-    let (matricula, senha) = read().ok_or("Salve a matrícula e a senha em Ajustes › Ponto")?;
+    let (matricula, senha) = read().map_err(|e| format!("Ponto: {e} (Ajustes › Ponto, no PC)"))?;
     let ext = find_extension().ok_or("Não achei a extensão Batida Online da Ahgora no Brave, Chrome ou Edge")?;
     let ua = watch::automation().ok_or("UI Automation indisponível")?;
 

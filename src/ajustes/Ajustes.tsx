@@ -353,7 +353,9 @@ export function Ajustes(): JSX.Element {
           <h2>Ponto (Ahgora · Batida Online)</h2>
           <span class="hint">
             {ponto()?.navegador ? `Extensão encontrada no ${ponto()!.navegador}.` : "Não achei a extensão Batida Online no Brave, Chrome ou Edge."}{" "}
-            {ponto()?.salvo ? `Matrícula ${ponto()!.matricula} salva; a senha fica no Gerenciador de Credenciais do Windows.` : "A senha fica no Gerenciador de Credenciais do Windows, nunca nos arquivos do app nem no celular."}
+            {ponto()?.salvo
+              ? `Matrícula ${ponto()!.matricula} salva, com a senha criptografada para o seu usuário do Windows.`
+              : `${ponto()?.erro && !ponto()!.erro!.includes("ainda não") ? `Problema: ${ponto()!.erro}. ` : ""}A senha fica criptografada para o seu usuário do Windows; nunca vai para o celular.`}
             {ponto()?.ultimo ? ` Último ponto: ${new Date(ponto()!.ultimo!.em).toLocaleString("pt-BR")}.` : ""}
           </span>
           <div class="row">

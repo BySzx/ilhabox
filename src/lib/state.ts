@@ -127,7 +127,7 @@ export type Clima = {
 };
 export const [clima, setClima] = createSignal<Clima | null>(null);
 
-export type Ponto = { matricula: string | null; salvo: boolean; navegador: string | null; ultimo: { em: number; msg: string } | null };
+export type Ponto = { matricula: string | null; salvo: boolean; erro?: string | null; navegador: string | null; ultimo: { em: number; msg: string } | null };
 export const [ponto, setPonto] = createSignal<Ponto | null>(null);
 
 export function initState(): void {

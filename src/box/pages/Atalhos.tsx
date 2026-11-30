@@ -126,9 +126,9 @@ export function Atalhos(): JSX.Element {
         id: "sys:ponto",
         icon: Fingerprint,
         title: punching() ? "Batendo…" : armed() === "sys:ponto" ? "Toque de novo" : "Bater ponto",
-        sub: armed() === "sys:ponto" ? "pra registrar agora" : !ponto()?.salvo ? "salve matrícula e senha nos Ajustes do PC" : (lastPunch() ?? "Ahgora · Batida Online"),
-        cls: armed() === "sys:ponto" ? "sys ponto armed" : ponto()?.salvo ? "sys ponto" : "sys ponto off",
-        run: ponto()?.salvo ? punch : () => note("Salve a matrícula e a senha em Ajustes › Ponto, no PC", true),
+        sub: armed() === "sys:ponto" ? "pra registrar agora" : ponto()?.salvo === false ? "salve matrícula e senha nos Ajustes do PC" : (lastPunch() ?? "Ahgora · Batida Online"),
+        cls: armed() === "sys:ponto" ? "sys ponto armed" : ponto()?.salvo === false ? "sys ponto off" : "sys ponto",
+        run: punch,
       },
       {
         id: "sys:resumo",
