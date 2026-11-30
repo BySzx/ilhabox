@@ -4,6 +4,7 @@
 - Nada pessoal aqui (namoro, RAM pessoal, amigos): é o app do PC do trabalho.
 - O usuário nunca roda build nem comando: ele só aperta Atualizar (no celular ou nos ajustes).
 - Publicar versão nova: subir a versão em package.json, package-lock.json, src-tauri/tauri.conf.json e src-tauri/Cargo.toml, commit e push na main. A mudança no tauri.conf.json dispara o release.yml (assinado, vai pro BySzx/ilhabox-releases como pré-lançamento e pro canal **teste**: só o PC do Alexandre recebe); o instalador-rapido.yml também gera o .exe avulso em BySzx/ilhabox.
+- Versão em SemVer (x.y.z), zerando o que fica à direita: **patch** (z) só correção de bug ou desempenho sem mudar o que o app faz; **minor** (y) qualquer função nova ou mudança visível que não quebra nada (ex.: 0.4.10 → 0.5.0); **major** (x) quando algo deixa de ser compatível (dados salvos, app do celular antigo, configurações). Uma versão com função nova e correções junto sobe o minor.
 - Mandar pros demais (canal **producao**) só quando o Alexandre pedir: escrever a versão testada em `producao.txt`, commit e push (dispara o promover.yml). Nunca promover por conta própria.
 - A cópia em Documentos\IlhaBox do PC de casa só serviu pra primeira configuração (segredos e repositório de instaladores): não mexer nela, senão a Ilha de casa tenta publicar código velho.
 - Nunca reiniciar o servidor do adb (`kill-server`) nem usar um adb diferente do SDK quando houver um.
