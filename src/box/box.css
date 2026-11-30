@@ -585,3 +585,19 @@ input[type="time"] { font-family: var(--mono); }
 }
 .sw-count { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; border: 3px solid #f472b6; font-weight: 700; }
 .sw-text { display: grid; font-size: 13px; }
+
+/* ------------------------------------------------------------ visualizador: estilos */
+.viz-menu-btn { position: absolute; top: 6px; right: 6px; opacity: 0.55; }
+.viz-sheet { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 18px; background: rgba(10, 10, 14, 0.92); backdrop-filter: blur(14px); overflow-y: auto; animation: fade 0.2s; }
+.viz-sheet-head { display: flex; align-items: center; gap: 10px; }
+.viz-sheet-head span { flex: 1; font-size: 11px; }
+.viz-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
+.viz-opt { display: flex; align-items: center; justify-content: space-between; gap: 6px; height: 36px; padding: 0 6px 0 11px; border-radius: 11px; background: rgba(255, 255, 255, 0.07); font-size: 13px; font-weight: 600; border: 1px solid transparent; }
+.viz-opt.cur { border-color: rgba(255, 255, 255, 0.8); background: rgba(255, 255, 255, 0.14); }
+.viz-opt.off span { color: var(--dim); }
+.viz-check { flex-shrink: 0; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 7px; border: 1.5px solid rgba(255, 255, 255, 0.3); color: #000; }
+.viz-check.on { background: #6ee7a8; border-color: #6ee7a8; }
+.viz-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+.viz-row > span { min-width: 92px; color: var(--dim); }
+.viz-row .seg button { padding: 6px 10px; font-size: 12px; }
+.small-btn { padding: 6px 12px; font-size: 12px; margin-left: auto; }

@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Music2, Pause, Play, SkipBack, SkipForward, Volume2, VolumeX } from "lucide-solid";
+import { Check, ChevronLeft, ChevronRight, Music2, Pause, Play, SkipBack, SkipForward, SlidersHorizontal, Volume2, VolumeX, X } from "lucide-solid";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { cmd, onViz } from "../../lib/api";
 import { lineAt } from "../../lib/lrc";
@@ -64,21 +64,48 @@ function Letra(): JSX.Element {
   );
 }
 
-const savedStyle = () => {
-  try {
-    return Math.max(0, STYLES.findIndex((x) => x.id === localStorage.getItem("viz-estilo")));
-  } catch {
-    return 0;
-  }
+const store = {
+  get<T>(k: string, fallback: T): T {
+    try {
+      const v = localStorage.getItem(k);
+      return v == null ? fallback : (JSON.parse(v) as T);
+    } catch {
+      return fallback;
+    }
+  },
+  set(k: string, v: unknown) {
+    try {
+      localStorage.setItem(k, JSON.stringify(v));
+    } catch {
+      /* ignore */
+    }
+  },
 };
+
+const AUTO = [
+  { v: 0, nome: "Não" },
+  { v: 20, nome: "20 s" },
+  { v: 60, nome: "1 min" },
+  { v: 180, nome: "3 min" },
+  { v: -1, nome: "A cada música" },
+];
 
 function Visualizador(): JSX.Element {
   let canvas!: HTMLCanvasElement;
   const [erro, setErro] = createSignal("");
-  const [style, setStyle] = createSignal(savedStyle());
+  const ids = STYLES.map((x) => x.id);
+  const [enabled, setEnabled] = createSignal<string[]>(store.get<string[]>("viz-lista", ids).filter((id) => ids.includes(id)));
+  const [current, setCurrent] = createSignal<string>(((): string => {
+    const id = store.get<string>("viz-estilo-id", "horizonte");
+    return ids.includes(id) ? id : "horizonte";
+  })());
+  const [auto, setAuto] = createSignal(store.get<number>("viz-auto", 0));
+  const [shuffle, setShuffle] = createSignal(store.get<boolean>("viz-aleatorio", false));
+  const [menu, setMenu] = createSignal(false);
   const [chip, setChip] = createSignal(true);
   let chipTimer = window.setTimeout(() => setChip(false), 2200);
-  let draw = STYLES[style()].make();
+  const style = () => STYLES.find((x) => x.id === current()) ?? STYLES[0];
+  let draw = style().make();
   let target: number[] = [];
   let wave: number[] = [];
   const shown: number[] = [];
@@ -96,19 +123,40 @@ function Visualizador(): JSX.Element {
     img = i;
   });
 
-  const next = () => {
-    const i = (style() + 1) % STYLES.length;
-    setStyle(i);
-    draw = STYLES[i].make();
-    try {
-      localStorage.setItem("viz-estilo", STYLES[i].id);
-    } catch {
-      /* ignore */
-    }
+  const show = (id: string) => {
+    setCurrent(id);
+    draw = style().make();
+    store.set("viz-estilo-id", id);
     setChip(true);
     window.clearTimeout(chipTimer);
     chipTimer = window.setTimeout(() => setChip(false), 2200);
   };
+  const next = () => {
+    const list = enabled().length ? enabled() : ids;
+    if (shuffle() && list.length > 1) {
+      const others = list.filter((id) => id !== current());
+      return show(others[Math.floor(Math.random() * others.length)]);
+    }
+    const i = list.indexOf(current());
+    show(list[(i + 1) % list.length]);
+  };
+  const toggle = (id: string) => {
+    const now = enabled().includes(id) ? enabled().filter((x) => x !== id) : ids.filter((x) => x === id || enabled().includes(x));
+    if (!now.length) return;
+    setEnabled(now);
+    store.set("viz-lista", now);
+  };
+  const pick = (id: string) => {
+    if (!enabled().includes(id)) toggle(id);
+    show(id);
+  };
+
+  let since = Date.now();
+  createEffect(on(() => current(), () => (since = Date.now())));
+  createEffect(on(() => media.title, (t, before) => auto() === -1 && before !== undefined && t !== before && next()));
+  const autoTimer = window.setInterval(() => {
+    if (auto() > 0 && !menu() && Date.now() - since >= auto() * 1000) next();
+  }, 1000);
 
   const ask = () =>
     void cmd<{ erro?: string }>("visualizador")
@@ -162,22 +210,77 @@ function Visualizador(): JSX.Element {
     onCleanup(() => {
       cancelAnimationFrame(frame);
       window.clearInterval(keep);
+      window.clearInterval(autoTimer);
       window.clearTimeout(chipTimer);
       off();
     });
   });
 
+  const position = () => (enabled().indexOf(current()) >= 0 ? `${enabled().indexOf(current()) + 1}/${enabled().length}` : "fora da lista");
+
   return (
-    <div class="viz" onClick={next}>
+    <div class="viz" onClick={() => !menu() && next()}>
       <canvas ref={canvas} />
-      <div class="viz-chip" classList={{ on: chip() }}>
-        <b>{STYLES[style()].nome}</b>
-        <span>
-          {style() + 1}/{STYLES.length} · toque para trocar
-        </span>
+      <button class="round ghost small viz-menu-btn" onClick={(e) => (e.stopPropagation(), setMenu(true))} aria-label="Escolher estilos">
+        <SlidersHorizontal size={18} />
+      </button>
+      <div class="viz-chip" classList={{ on: chip() && !menu() }}>
+        <b>{style().nome}</b>
+        <span>{position()} · toque para trocar</span>
       </div>
       <Show when={erro()}>
         <small class="viz-err dim">Não consegui ouvir o som do PC: {erro()}</small>
+      </Show>
+      <Show when={menu()}>
+        <div class="viz-sheet" onClick={(e) => e.stopPropagation()}>
+          <div class="viz-sheet-head">
+            <b>Estilos</b>
+            <span class="dim">toque para ver · ✓ entra na troca</span>
+            <button class="round ghost small" onClick={() => setMenu(false)} aria-label="Fechar">
+              <X size={18} />
+            </button>
+          </div>
+          <div class="viz-grid">
+            <For each={STYLES}>
+              {(x) => (
+                <div class="viz-opt" classList={{ cur: x.id === current(), off: !enabled().includes(x.id) }} onClick={() => pick(x.id)}>
+                  <span>{x.nome}</span>
+                  <button class="viz-check" classList={{ on: enabled().includes(x.id) }} onClick={(e) => (e.stopPropagation(), toggle(x.id))} aria-label={`Incluir ${x.nome}`}>
+                    <Show when={enabled().includes(x.id)}>
+                      <Check size={13} />
+                    </Show>
+                  </button>
+                </div>
+              )}
+            </For>
+          </div>
+          <div class="viz-row">
+            <span>Trocar sozinho</span>
+            <div class="seg">
+              <For each={AUTO}>
+                {(a) => (
+                  <button classList={{ on: auto() === a.v }} onClick={() => (setAuto(a.v), store.set("viz-auto", a.v), (since = Date.now()))}>
+                    {a.nome}
+                  </button>
+                )}
+              </For>
+            </div>
+          </div>
+          <div class="viz-row">
+            <span>Ordem</span>
+            <div class="seg">
+              <button classList={{ on: !shuffle() }} onClick={() => (setShuffle(false), store.set("viz-aleatorio", false))}>
+                Na sequência
+              </button>
+              <button classList={{ on: shuffle() }} onClick={() => (setShuffle(true), store.set("viz-aleatorio", true))}>
+                Aleatória
+              </button>
+            </div>
+            <button class="btn ghost small-btn" onClick={() => (setEnabled(ids), store.set("viz-lista", ids))}>
+              Marcar todos
+            </button>
+          </div>
+        </div>
       </Show>
     </div>
   );
