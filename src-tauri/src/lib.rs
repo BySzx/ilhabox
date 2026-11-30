@@ -15,6 +15,7 @@ mod mouse;
 mod pc;
 mod ponto;
 mod server;
+mod sys;
 mod update;
 mod watch;
 mod whats;
@@ -129,6 +130,7 @@ pub fn run() {
             update::spawn(app.handle().clone());
             clima::spawn(&dir);
             ponto::init(&dir);
+            sys::spawn();
 
             let open = MenuItem::with_id(app, "open", "Ajustes", true, None::<&str>)?;
             let phone = MenuItem::with_id(app, "phone", "Mostrar no celular", true, None::<&str>)?;

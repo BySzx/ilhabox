@@ -16,6 +16,8 @@ function publish(): void {
   fire("work", { entries });
 }
 
+const startOfDayMs = (t: number) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+
 export function seed(f: Fire): void {
   fire = f;
   (window as unknown as { __fire: Fire }).__fire = f;
@@ -35,6 +37,7 @@ export function seed(f: Fire): void {
     canal: "teste",
     climaLat: null, climaLon: null, climaNome: "",
     atalhosOrdem: [], atalhosOcultos: [],
+    regras: ["musica", "whats", "reuniao", "ticket", "noite"], regrasPausaAte: 0,
     atalhos: [
       { id: "saudacao", nome: "Saudação", tipo: "texto", valor: "Olá! Tudo bem?", colar: true, cor: "#34d399" },
       { id: "aguarde", nome: "Pedir um momento", tipo: "texto", valor: "Só um momento…", colar: true, cor: "#60a5fa" },
@@ -67,6 +70,30 @@ export function seed(f: Fire): void {
   fire("whats-history", msgs);
   fire("phone", { status: "conectado", serial: "R58N", modelo: "SM A105M", easypacs: ["br.com.easypac.monitoramento", "br.com.easypac.supervisor"], appVersao: 1, erro: "" });
   fire("update", { current: "0.1.0", version: null });
+  fire("celular-bateria", { nivel: 82, carregando: true, temp: 31.2 });
+  fire("ticket-aberto", { numero: "48230", assunto: "Erro ao emitir NF-e", em: now - 20 * 60000 });
+  let k = 0;
+  const sysTick = () => {
+    k++;
+    const w = (a: number, b: number) => Math.max(0, Math.round(a + b * Math.sin(k / 3) + Math.random() * b));
+    fire("sys", {
+      cpu: { nome: "Intel(R) Core(TM) i5-10400 CPU @ 2.90GHz", uso: w(18, 9), nucleos: 12 },
+      gpu: { nome: "Intel(R) UHD Graphics 630", uso: w(8, 6), vram_usada: 610, vram_total: 2048 },
+      ram: { usada: 9830 + w(0, 300), total: 16297 },
+      rede: { desce: w(180000, 90000), sobe: w(30000, 20000), ping: 14 + (k % 5) },
+      discos: [{ nome: "C:", usado: 301000, total: 476000 }, { nome: "D:", usado: 120000, total: 931000 }],
+      top: [
+        { nome: "chrome", cpu: 6.2, n: 23 }, { nome: "Teams", cpu: 3.4, n: 6 }, { nome: "WhatsApp", cpu: 1.8, n: 3 },
+        { nome: "Code", cpu: 1.1, n: 9 }, { nome: "explorer", cpu: 0.6, n: 1 }, { nome: "ilhabox", cpu: 0.4, n: 1 },
+      ],
+      volume: { nivel: 42, mudo: false },
+      microfone: k % 40 > 30 ? "Teams" : null,
+      ligado_ha: 3 * 3600 + 25 * 60,
+    });
+  };
+  sysTick();
+  for (let i = 0; i < 40; i++) sysTick();
+  setInterval(sysTick, 1000);
   fire("ponto", { matricula: "1234", salvo: true, navegador: "Brave (Default)", ultimo: { em: now - 3 * 3_600_000, msg: "Batida registrada" } });
   const h0 = Math.ceil(now / 3_600_000) * 3_600_000;
   fire("clima", {
@@ -80,6 +107,9 @@ export function seed(f: Fire): void {
       { evento: "Tempestade", grau: "Perigo potencial", ate: h0 + 6 * 3_600_000, texto: "Chuva entre 20 e 30 mm/h." },
       { evento: "Acumulado de Chuva", grau: "Perigo", ate: h0 + 20 * 3_600_000, texto: "Chuva entre 50 e 100 mm/dia." },
     ],
+    dias: Array.from({ length: 7 }, (_, i) => ({ t: startOfDayMs(now) + i * 86_400_000, cond: (["parcial", "chuva", "tempestade", "nublado", "sol", "sol", "parcial"] as const)[i], max: [29, 26, 24, 27, 31, 32, 30][i], min: [19, 18, 17, 18, 20, 21, 20][i], chuva: [30, 80, 90, 40, 5, 0, 10][i] })),
+    sol: { nascer: startOfDayMs(now) + 5.6 * 3_600_000, por: startOfDayMs(now) + 19.1 * 3_600_000 },
+    ar: { aqi: 38, nivel: "Boa", pm25: 9, pm10: 18, o3: 52, no2: 7 },
     fontes: [
       { nome: "ECMWF", ok: true, temp: 26.5, cond: "parcial" }, { nome: "NOAA GFS", ok: true, temp: 27.5, cond: "chuva" }, { nome: "DWD ICON", ok: true, temp: 25.7, cond: "parcial" },
       { nome: "MET Norway", ok: true, temp: 26.3, cond: "nublado" }, { nome: "wttr.in", ok: false }, { nome: "CPTEC/INPE", ok: true, min: 19, max: 29 },

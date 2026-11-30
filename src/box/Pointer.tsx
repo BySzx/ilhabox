@@ -1,6 +1,7 @@
 import { createSignal, onMount, Show, type JSX } from "solid-js";
 import { onPointer, phone } from "../lib/api";
-import { go, page } from "./App";
+import { go, page, PAGE_IDS as ORDER } from "./App";
+import { markActive } from "./rules";
 
 type Ev =
   | { t: "on" | "move"; x: number; y: number; ts?: number }
@@ -10,7 +11,6 @@ type Ev =
   | { t: "key"; key: string }
   | { t: "text"; text: string };
 
-const ORDER = ["inicio", "horas", "musica", "whats", "atalhos"];
 const editable = (el: Element | null): el is HTMLInputElement | HTMLTextAreaElement =>
   !!el &&
   (el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && !["checkbox", "radio", "color", "button", "submit"].includes((el as HTMLInputElement).type))) &&
@@ -100,6 +100,7 @@ export function Pointer(): JSX.Element {
   onMount(() =>
     onPointer((raw) => {
       const e = raw as Ev;
+      if (e.t !== "off") markActive();
       // Another app (EasyPac…) covers the panel: the phone's mouse service handles it, and a click
       // here would land on whatever button sits behind it.
       if (e.t === "off" || phone?.front?.() === false) {

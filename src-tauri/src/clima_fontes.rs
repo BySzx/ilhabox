@@ -204,6 +204,58 @@ pub fn open_meteo(v: &Value, fonte: &'static str, clock: Clock) -> Option<Readin
     })
 }
 
+pub fn week_url(lat: f64, lon: f64) -> String {
+    format!(
+        "https://api.open-meteo.com/v1/forecast?latitude={lat:.4}&longitude={lon:.4}\
+         &daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&forecast_days=7&timeformat=unixtime&timezone=auto"
+    )
+}
+
+/// The next 7 days and today's sunrise and sunset.
+pub fn week(v: &Value) -> Option<Value> {
+    let d = &v["daily"];
+    let col = |k: &str| -> Vec<Value> { d[k].as_array().cloned().unwrap_or_default() };
+    let (time, code, max, min, rain, rise, set) = (col("time"), col("weather_code"), col("temperature_2m_max"), col("temperature_2m_min"), col("precipitation_probability_max"), col("sunrise"), col("sunset"));
+    let dias: Vec<Value> = time
+        .iter()
+        .enumerate()
+        .filter_map(|(i, t)| {
+            Some(json!({
+                "t": t.as_i64()? * 1000,
+                "cond": code.get(i).and_then(Value::as_i64).map(wmo),
+                "max": max.get(i).and_then(Value::as_f64).map(f64::round),
+                "min": min.get(i).and_then(Value::as_f64).map(f64::round),
+                "chuva": rain.get(i).and_then(Value::as_f64),
+            }))
+        })
+        .collect();
+    if dias.is_empty() {
+        return None;
+    }
+    let ms = |c: &Vec<Value>| c.first().and_then(Value::as_i64).map(|s| s * 1000);
+    Some(json!({ "dias": dias, "sol": { "nascer": ms(&rise), "por": ms(&set) } }))
+}
+
+pub fn air_url(lat: f64, lon: f64) -> String {
+    format!("https://air-quality-api.open-meteo.com/v1/air-quality?latitude={lat:.4}&longitude={lon:.4}&current=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide&timezone=auto")
+}
+
+/// Air quality now (US AQI scale, with the main pollutants).
+pub fn air(v: &Value) -> Option<Value> {
+    let c = &v["current"];
+    let aqi = c["us_aqi"].as_f64()?.round();
+    let nivel = match aqi as i64 {
+        ..=50 => "Boa",
+        51..=100 => "Moderada",
+        101..=150 => "Ruim para sensíveis",
+        151..=200 => "Ruim",
+        201..=300 => "Muito ruim",
+        _ => "Péssima",
+    };
+    let r = |k: &str| c[k].as_f64().map(f64::round);
+    Some(json!({ "aqi": aqi, "nivel": nivel, "pm25": r("pm2_5"), "pm10": r("pm10"), "o3": r("ozone"), "no2": r("nitrogen_dioxide") }))
+}
+
 // ---------------------------------------------------------------- MET Norway
 
 fn symbol(code: &str) -> &'static str {
@@ -524,6 +576,18 @@ mod tests {
         let m = inmet_measured(&rows, s, d, Clock { now, day: 0 }).unwrap();
         assert_eq!(m.temp, 26.3);
         assert_eq!(m.em, iso_ms("2026-11-25T15:00:00Z").unwrap());
+    }
+
+    #[test]
+    fn week_and_air() {
+        let v: Value = serde_json::from_str(r#"{"daily":{"time":[1795575600,1795662000],"weather_code":[61,2],"temperature_2m_max":[29.4,31.0],"temperature_2m_min":[18.6,19.2],"precipitation_probability_max":[80,10],"sunrise":[1795566000],"sunset":[1795614000]}}"#).unwrap();
+        let w = week(&v).unwrap();
+        assert_eq!(w["dias"][0]["cond"], "chuva");
+        assert_eq!(w["dias"][1]["max"], 31.0);
+        assert_eq!(w["sol"]["nascer"], 1795566000000i64);
+        let a: Value = serde_json::from_str(r#"{"current":{"us_aqi":57,"pm2_5":12.4,"pm10":20.1,"ozone":60.2,"nitrogen_dioxide":8.0}}"#).unwrap();
+        let q = air(&a).unwrap();
+        assert_eq!((q["aqi"].as_f64(), q["nivel"].as_str()), (Some(57.0), Some("Moderada")));
     }
 
     #[test]

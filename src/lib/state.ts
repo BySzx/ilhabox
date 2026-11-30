@@ -1,5 +1,5 @@
 import { createMemo, createSignal } from "solid-js";
-import { createStore, reconcile } from "solid-js/store";
+import { createStore, reconcile, unwrap } from "solid-js/store";
 import { cmd, on, phone } from "./api";
 import { dominant, hashHue, hsl, QUIET, type RGB } from "./color";
 import { parseLrc, type Line } from "./lrc";
@@ -24,6 +24,7 @@ export type Config = {
   movideskPalavra: string; lembreteMin: number; lembreteLongoMin: number; whatsMin: number; pausarAoTravar: boolean;
   checklists: { nome: string; itens: string[] }[];
   juntarPausaMin: number; buracoMin: number;
+  regras: string[]; regrasPausaAte: number;
 };
 export type Action = { label: string; cmd?: string; args?: Record<string, unknown>; go?: string };
 export type Suggestion = { id: string; text: string; detail: string; actions: Action[]; at: number };
@@ -104,8 +105,12 @@ export const paused = createMemo(() => entries().filter((e) => isPaused(e) && !i
 export const [config, setConfig] = createStore<Config>({
   nome: "", empresa: "EasyPac", canal: "producao", climaLat: null, climaLon: null, climaNome: "", atalhosOrdem: [], atalhosOcultos: [], atalhos: [], modelo: "", tipos: ["Ticket", "WhatsApp", "Reunião", "Curso", "Dúvida interna", "Outro"], metaMin: 480, abrirAoConectar: true, easypacPacote: "", inicioTurno: "08:00", fimTurno: "18:00", mouseLado: "direita",
   movideskPalavra: "movidesk", lembreteMin: 10, lembreteLongoMin: 120, whatsMin: 2, pausarAoTravar: true, checklists: [],
-  juntarPausaMin: 10, buracoMin: 15,
+  juntarPausaMin: 10, buracoMin: 15, regras: ["musica", "whats", "reuniao", "ticket", "noite"], regrasPausaAte: 0,
 });
+/** Saves part of the settings (the rest goes back unchanged). */
+export async function saveConfig(patch: Partial<Config>): Promise<void> {
+  await cmd("config_set", { ...structuredClone(unwrap(config)), ...patch });
+}
 export const [suggestion, setSuggestion] = createSignal<Suggestion | null>(null);
 export const [pcLocked, setPcLocked] = createSignal(false);
 export const [phoneState, setPhoneState] = createSignal<Phone>({ status: "desconectado", serial: "", modelo: "", easypacs: [], appVersao: 0, erro: "" });
@@ -131,8 +136,41 @@ export type Clima = {
   fontes?: { nome: string; ok: boolean; esperando?: boolean; temp?: number | null; min?: number | null; max?: number | null; cond?: Cond | null }[];
   medido?: { estacao: string; km: number; temp: number; em: number } | null;
   alertas?: { evento: string; grau: string; ate: number | null; texto: string }[];
+  dias?: { t: number; cond: Cond | null; max: number | null; min: number | null; chuva: number | null }[];
+  sol?: { nascer: number | null; por: number | null };
+  ar?: { aqi: number; nivel: string; pm25: number | null; pm10: number | null; o3: number | null; no2: number | null } | null;
 };
 export const [clima, setClima] = createSignal<Clima | null>(null);
+
+// ------------------------------------------------------------------ PC and phone readings
+
+export type Sys = {
+  cpu: { nome: string; uso: number; nucleos: number };
+  gpu: { nome: string; uso: number | null; vram_usada: number | null; vram_total: number | null } | null;
+  ram: { usada: number; total: number };
+  rede: { desce: number; sobe: number; ping: number | null };
+  discos: { nome: string; usado: number; total: number }[] | null;
+  top: { nome: string; cpu: number; n: number }[] | null;
+  volume: { nivel: number; mudo: boolean } | null;
+  microfone: string | null;
+  ligado_ha: number | null;
+};
+export const [sys, setSys] = createSignal<Sys | null>(null);
+/** Last minute of readings, for the little graphs (oldest first). */
+export const [hist, setHist] = createSignal<{ cpu: number[]; gpu: number[]; ram: number[]; rede: number[] }>({ cpu: [], gpu: [], ram: [], rede: [] });
+export const [phoneBattery, setPhoneBattery] = createSignal<{ nivel: number | null; carregando: boolean; temp: number | null } | null>(null);
+export const [openTicket, setOpenTicket] = createSignal<{ numero: string; assunto: string; em: number } | null>(null);
+
+const keep60 = (l: number[], v: number) => [...l.slice(-59), v];
+function onSys(s: Sys): void {
+  setSys(s);
+  setHist((h) => ({
+    cpu: keep60(h.cpu, s.cpu.uso),
+    gpu: keep60(h.gpu, s.gpu?.uso ?? 0),
+    ram: keep60(h.ram, s.ram.total ? (s.ram.usada / s.ram.total) * 100 : 0),
+    rede: keep60(h.rede, s.rede.desce + s.rede.sobe),
+  }));
+}
 
 export type Ponto = { matricula: string | null; salvo: boolean; erro?: string | null; navegador: string | null; ultimo: { em: number; msg: string } | null };
 export const [ponto, setPonto] = createSignal<Ponto | null>(null);
@@ -170,6 +208,9 @@ export function initState(): void {
   });
   on<{ locked: boolean }>("pc", (v) => setPcLocked(!!v?.locked));
   on<Clima>("clima", setClima);
+  on<Sys>("sys", onSys);
+  on<{ nivel: number | null; carregando: boolean; temp: number | null }>("celular-bateria", setPhoneBattery);
+  on<{ numero: string; assunto: string; em: number }>("ticket-aberto", setOpenTicket);
   on<Ponto>("ponto", setPonto);
   on<{ conectado: boolean }>("mouse-servico", (v) => setMouseService(!!v?.conectado));
   setInterval(() => setNow(Date.now()), 250);

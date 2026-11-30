@@ -185,6 +185,9 @@ async fn run() -> bool {
     let cptec_job = tokio::spawn(text_owned(fontes::cptec_url(lat, lon)));
     let station_job = tokio::spawn(measured(lat, lon, clock));
     let alerts_job = tokio::spawn(alerts(lat, lon, city(&place.nome), clock.now));
+    let (week_url, air_url) = (fontes::week_url(lat, lon), fontes::air_url(lat, lon));
+    let week_job = tokio::spawn(async move { get(&week_url).await });
+    let air_job = tokio::spawn(async move { get(&air_url).await });
     let mut answers = Vec::new();
     for j in jobs {
         answers.push(j.await.ok().flatten());
@@ -208,11 +211,18 @@ async fn run() -> bool {
             None => json!({ "nome": nome, "ok": false }),
         })
         .collect();
+    let week = week_job.await.ok().flatten().as_ref().and_then(fontes::week);
+    let air = air_job.await.ok().flatten().as_ref().and_then(fontes::air);
     let publish = |measured: Option<&fontes::Measured>, alerts: &[fontes::Alert], status: &[Value]| {
         if all.iter().all(|r| r.agora.is_none()) && measured.is_none() {
             return false;
         }
         let mut out = fontes::merge(&all, measured, alerts, clock);
+        if let Some(w) = &week {
+            out["dias"] = w["dias"].clone();
+            out["sol"] = w["sol"].clone();
+        }
+        out["ar"] = json!(air);
         out["local"] = json!(place.nome);
         out["origem"] = json!(place.origem);
         out["fontes"] = json!(status);

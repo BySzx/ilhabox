@@ -182,6 +182,35 @@ pub fn parse_ticket_url(url: &str) -> Option<String> {
     path.split(|c: char| !c.is_ascii_digit()).rfind(|d| (4..=14).contains(&d.len())).map(str::to_string)
 }
 
+/// "https://empresa.movidesk.com" from a ticket address (the bar may leave out the scheme).
+fn movidesk_base(url: &str) -> Option<String> {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let host = rest.split('/').next()?;
+    host.to_lowercase().contains("movidesk").then(|| format!("https://{host}"))
+}
+
+static MOVIDESK: parking_lot::Mutex<Option<String>> = parking_lot::Mutex::new(None);
+static MOVIDESK_FILE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+fn remember_movidesk(base: &str) {
+    let mut m = MOVIDESK.lock();
+    if m.as_deref() != Some(base) {
+        *m = Some(base.to_string());
+        if let Some(f) = MOVIDESK_FILE.get() {
+            let _ = std::fs::write(f, base);
+        }
+    }
+}
+
+/// Opens a ticket in the browser, at the Movidesk address learned from the last ticket seen.
+pub fn open_ticket(number: &str) -> Result<(), String> {
+    if number.is_empty() || !number.chars().all(|c| c.is_ascii_digit()) {
+        return Err("número de ticket inválido".into());
+    }
+    let base = MOVIDESK.lock().clone().ok_or("abra um ticket no navegador uma vez, para eu aprender o endereço do Movidesk")?;
+    open::that(format!("{base}/Ticket/Edit/{number}")).map_err(|e| e.to_string())
+}
+
 /// Title and (for a browser) address of the window in front.
 pub fn foreground() -> (String, Option<String>) {
     let title = foreground_title();
@@ -307,6 +336,9 @@ fn tag(e: &work::Entry) -> String {
 
 pub fn spawn(dir: PathBuf) {
     bus::keep("pc", json!({ "locked": false }));
+    let mfile = dir.join("movidesk.txt");
+    *MOVIDESK.lock() = std::fs::read_to_string(&mfile).ok().map(|s| s.trim().to_string()).filter(|s| s.starts_with("https://"));
+    let _ = MOVIDESK_FILE.set(mfile);
     session_events();
     let alive = dir.join("vivo.txt");
     // Something left running while the app was closed or the PC was off: cut it at the last minute
@@ -331,6 +363,7 @@ pub fn spawn(dir: PathBuf) {
         let mut url: Option<String> = None;
         let mut url_at = Instant::now();
         let mut subjects: HashMap<String, String> = HashMap::new();
+        let mut last_ticket = String::new();
         let mut was_locked = false;
         let mut locked_at = Instant::now();
         let mut paused_by_lock: Option<u64> = None;
@@ -415,7 +448,14 @@ pub fn spawn(dir: PathBuf) {
                 (n, subject)
             });
             if title_since.1.elapsed() >= Duration::from_secs(3) {
+                if let Some(base) = url.as_deref().filter(|u| parse_ticket_url(u).is_some()).and_then(movidesk_base) {
+                    remember_movidesk(&base);
+                }
                 if let Some((number, subject)) = from_url.or_else(|| parse_ticket(&title, &cfg.movidesk_palavra)) {
+                    if number != last_ticket {
+                        last_ticket = number.clone();
+                        bus::keep("ticket-aberto", json!({ "numero": number, "assunto": subject, "em": crate::pc::now_ms() }));
+                    }
                     let already = running.is_some_and(|r| r.ticket == number);
                     if !already {
                         let known = entries.iter().rev().find(|e| e.ticket == number);

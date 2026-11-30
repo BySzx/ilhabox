@@ -111,6 +111,17 @@ fn adb(exe: &Path, args: &[&str]) -> Result<String, String> {
     if ok { Ok(out) } else { Err(out.trim().to_string()) }
 }
 
+/// `dumpsys battery` → level, charging, temperature (°C).
+fn battery(out: &str) -> serde_json::Value {
+    let field = |k: &str| out.lines().find_map(|l| l.trim().strip_prefix(k)?.strip_prefix(':').map(|v| v.trim().to_string()));
+    let num = |k: &str| field(k).and_then(|v| v.parse::<f64>().ok());
+    serde_json::json!({
+        "nivel": num("level"),
+        "carregando": num("status").is_some_and(|s| s == 2.0 || s == 5.0),
+        "temp": num("temperature").map(|t| t / 10.0),
+    })
+}
+
 /// What the phone says about the mouse service, for the settings screen (the user can't see logcat).
 pub fn mouse_diag() -> Result<String, String> {
     let (exe, serial) = current()?;
@@ -309,6 +320,7 @@ pub fn spawn(app: AppHandle, key: String) {
         let mut last_pub = Phone::default();
         let mut download_failed = false;
         let mut failed_at: HashMap<String, Instant> = HashMap::new();
+        let mut battery_at: Option<Instant> = None;
         loop {
             if exe.as_ref().is_none_or(|e| !e.is_file()) {
                 exe = find_adb();
@@ -372,6 +384,12 @@ pub fn spawn(app: AppHandle, key: String) {
                 Phone { status: "desconectado".into(), ..Default::default() }
             };
             *ADB.lock() = (now.status == "conectado").then(|| (exe_path.clone(), now.serial.clone()));
+            if now.status == "conectado" && battery_at.is_none_or(|t| t.elapsed() > Duration::from_secs(60)) {
+                battery_at = Some(Instant::now());
+                if let Ok(out) = shell(&exe_path, &now.serial, &["dumpsys", "battery"]) {
+                    bus::keep("celular-bateria", battery(&out));
+                }
+            }
             if now != last_pub {
                 publish(&now);
                 last_pub = now;

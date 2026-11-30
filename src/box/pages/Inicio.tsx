@@ -1,11 +1,12 @@
 import { Check, Pause, Play, Plus, SkipForward } from "lucide-solid";
 import { createMemo, For, Show, type JSX } from "solid-js";
-import { art, clock, config, control, dur, entriesOf, isLunch, isTicket, length, media, msgs, now, paused, pending as toPost, running, startOfDay, tag, worked } from "../../lib/state";
+import { art, clock, config, control, dur, entriesOf, hist, isLunch, isTicket, length, media, msgs, now, paused, pending as toPost, running, startOfDay, sys, tag, worked } from "../../lib/state";
 import { backFromLunch, finish, pause, resume } from "./Horas";
 import { feedback } from "../ui";
 import { go } from "../App";
 import { ago, initials, tint } from "../whatsUi";
 import { ClimaMini } from "../Clima";
+import { bytesRate, COLORS, gb, Spark } from "../Gauge";
 
 export function Inicio(): JSX.Element {
   const today = createMemo(() => entriesOf(startOfDay(now())));
@@ -121,6 +122,13 @@ export function Inicio(): JSX.Element {
         </Show>
       </div>
 
+      <div class="meters" onClick={() => go("sistema")}>
+        <Meter label="CPU" color={COLORS.cpu} value={`${sys()?.cpu.uso ?? "–"}%`} data={hist().cpu} max={100} />
+        <Meter label="GPU" color={COLORS.gpu} value={sys()?.gpu?.uso != null ? `${sys()!.gpu!.uso}%` : "–"} data={hist().gpu} max={100} />
+        <Meter label="RAM" color={COLORS.ram} value={gb(sys()?.ram.usada)} sub={`/ ${gb(sys()?.ram.total)}`} data={hist().ram} max={100} />
+        <Meter label="Rede" color={COLORS.rede} value={bytesRate((sys()?.rede.desce ?? 0) + (sys()?.rede.sobe ?? 0))} data={hist().rede} />
+      </div>
+
       <div class="card miniwhats" onClick={() => go("whats")}>
         <Show when={recent().length} fallback={<span class="dim">Sem mensagens no WhatsApp</span>}>
           <For each={recent()}>
@@ -137,6 +145,18 @@ export function Inicio(): JSX.Element {
           </For>
         </Show>
       </div>
+    </div>
+  );
+}
+
+function Meter(p: { label: string; color: string; value: string; sub?: string; data: number[]; max?: number }): JSX.Element {
+  return (
+    <div class="card meter-card">
+      <span class="m-label" style={{ color: p.color }}>{p.label}</span>
+      <b class="mono">
+        {p.value} <Show when={p.sub}><span class="dim small">{p.sub}</span></Show>
+      </b>
+      <Spark data={p.data} color={p.color} max={p.max} height={26} />
     </div>
   );
 }

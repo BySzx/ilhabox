@@ -43,6 +43,10 @@ pub struct Config {
     /// Shortcut screen layout: tile ids in order ("sys:…" for the built-in ones) and the hidden ones.
     pub atalhos_ordem: Vec<String>,
     pub atalhos_ocultos: Vec<String>,
+    /// Automatic page changes on the phone that are on ("musica", "whats", "reuniao", "ticket", "noite"),
+    /// and until when they are paused (ms).
+    pub regras: Vec<String>,
+    pub regras_pausa_ate: i64,
     pub atalhos: Vec<Atalho>,
     /// Movidesk text of one period (each period is posted separately). Fields: {atividade} {tipo} {ticket} {descricao} {periodos} {inicio} {fim} {duracao} {horas} {data}.
     pub modelo: String,
@@ -94,6 +98,8 @@ impl Default for Config {
             clima_nome: String::new(),
             atalhos_ordem: Vec::new(),
             atalhos_ocultos: Vec::new(),
+            regras: ["musica", "whats", "reuniao", "ticket", "noite"].map(String::from).to_vec(),
+            regras_pausa_ate: 0,
             atalhos: vec![
                 at("saudacao", "Saudação", "texto", "Olá! Tudo bem? Sou {nome}, do suporte da {empresa}. Já estou verificando o seu chamado.", "#34d399"),
                 at("aguarde", "Pedir um momento", "texto", "Só um momento, por favor, que estou analisando aqui.", "#60a5fa"),

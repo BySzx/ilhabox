@@ -1,8 +1,7 @@
 import { Check, ClipboardCopy, Eye, EyeOff, Fingerprint, Globe, House, MessageCircle, Pencil, Plus, Power, Rocket, Smartphone, Trash2, Type, X } from "lucide-solid";
 import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
-import { unwrap } from "solid-js/store";
 import { cmd, phone } from "../../lib/api";
-import { appName, config, dayText, phoneState, ponto, startOfDay, type Atalho, type Config } from "../../lib/state";
+import { appName, config, dayText, phoneState, ponto, saveConfig, startOfDay, type Atalho } from "../../lib/state";
 import { feedback, note } from "../ui";
 
 const ICON: Record<Atalho["tipo"], (p: { size: number }) => JSX.Element> = {
@@ -32,11 +31,6 @@ function run(a: Atalho): void {
   void cmd("atalho", { id: a.id })
     .then(() => note(a.tipo === "texto" && !a.colar ? "Copiado no PC" : DONE[a.tipo]))
     .catch(feedback);
-}
-
-/** Saves part of the settings (the rest goes back unchanged). */
-async function saveConfig(patch: Partial<Config>): Promise<void> {
-  await cmd("config_set", { ...structuredClone(unwrap(config)), ...patch });
 }
 
 const saveList = (atalhos: Atalho[]) => saveConfig({ atalhos });
