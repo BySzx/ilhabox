@@ -13,6 +13,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.DisplayMetrics;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
@@ -37,6 +38,7 @@ import java.nio.charset.StandardCharsets;
  * Turned on by the PC over adb (settings secure), never by another app.
  */
 public class Mouse extends AccessibilityService {
+    private static final String TAG = "IlhaBoxMouse";
     private final Handler ui = new Handler(Looper.getMainLooper());
     private FrameLayout layer;
     private Arrow arrow;
@@ -53,6 +55,18 @@ public class Mouse extends AccessibilityService {
 
     @Override
     protected void onServiceConnected() {
+        Log.i(TAG, "servico ligado pelo Android");
+        try {
+            addPointer();
+        } catch (Throwable t) {
+            Log.e(TAG, "ponteiro nao apareceu", t);
+        }
+        running = true;
+        reader = new Thread(this::listen, "ilhabox-mouse");
+        reader.start();
+    }
+
+    private void addPointer() {
         WindowManager wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         layer = new FrameLayout(this);
         arrow = new Arrow(this);
@@ -67,15 +81,14 @@ public class Mouse extends AccessibilityService {
         lp.gravity = Gravity.TOP | Gravity.START;
         if (Build.VERSION.SDK_INT >= 28) lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         wm.addView(layer, lp);
-        running = true;
-        reader = new Thread(this::listen, "ilhabox-mouse");
-        reader.start();
+        Log.i(TAG, "ponteiro pronto");
     }
 
     @Override
     public void onDestroy() {
         running = false;
         if (reader != null) reader.interrupt();
+        Log.i(TAG, "servico desligado");
         try {
             ((WindowManager) getSystemService(WINDOW_SERVICE)).removeView(layer);
         } catch (Exception ignored) {
@@ -104,6 +117,7 @@ public class Mouse extends AccessibilityService {
     // ------------------------------------------------------------ stream from the PC
 
     private void listen() {
+        String lastState = "";
         while (running) {
             String k = getSharedPreferences("ilhabox", MODE_PRIVATE).getString("k", "");
             HttpURLConnection c = null;
@@ -111,7 +125,11 @@ public class Mouse extends AccessibilityService {
                 c = (HttpURLConnection) new URL("http://127.0.0.1:8778/ponteiro?de=mouse&k=" + k).openConnection();
                 c.setConnectTimeout(3000);
                 c.setReadTimeout(40000);
-                if (c.getResponseCode() == 200) {
+                int code = c.getResponseCode();
+                String state = "resposta " + code + (k.isEmpty() ? " (sem chave)" : "");
+                if (!state.equals(lastState)) Log.i(TAG, "canal do mouse: " + state);
+                lastState = state;
+                if (code == 200) {
                     BufferedReader in = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8));
                     String line;
                     while (running && (line = in.readLine()) != null) {
@@ -120,7 +138,10 @@ public class Mouse extends AccessibilityService {
                         ui.post(() -> handle(ev));
                     }
                 }
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                String state = "erro " + e;
+                if (!state.equals(lastState)) Log.w(TAG, "canal do mouse: " + state);
+                lastState = state;
             } finally {
                 if (c != null) c.disconnect();
             }
@@ -144,7 +165,7 @@ public class Mouse extends AccessibilityService {
     }
 
     private void show(boolean on) {
-        arrow.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (arrow != null) arrow.setVisibility(on ? View.VISIBLE : View.GONE);
     }
 
     private void place(float nx, float ny) {
@@ -152,8 +173,10 @@ public class Mouse extends AccessibilityService {
         ((WindowManager) getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(m);
         x = Math.max(0, Math.min(1, nx)) * m.widthPixels;
         y = Math.max(0, Math.min(1, ny)) * m.heightPixels;
-        arrow.setTranslationX(x - dp(3));
-        arrow.setTranslationY(y - dp(2));
+        if (arrow != null) {
+            arrow.setTranslationX(x - dp(3));
+            arrow.setTranslationY(y - dp(2));
+        }
         if (pressed && Math.hypot(x - downX, y - downY) > dp(8)) moved = true;
     }
 

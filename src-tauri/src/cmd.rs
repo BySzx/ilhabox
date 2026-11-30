@@ -111,6 +111,7 @@ pub fn run(app: &AppHandle, name: &str, args: Value) -> Result<Value, String> {
             }
             Ok(out)
         }
+        "mouse_diag" => adb::mouse_diag().map(|t| json!({ "texto": t })),
         "ponto_salvar" => ponto::save(&str_arg(&args, "matricula"), &str_arg(&args, "senha")),
         "ponto_apagar" => ponto::forget(),
         "ponto_status" => Ok(ponto::status()),

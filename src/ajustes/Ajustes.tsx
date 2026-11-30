@@ -56,6 +56,7 @@ export function Ajustes(): JSX.Element {
   };
   const addAtalho = () =>
     edit(() => setDraft("atalhos", (l) => [...l, { id: `a${Date.now().toString(36)}`, nome: "Novo atalho", tipo: "texto", valor: "", colar: true, cor: "#60a5fa" }]));
+  const [diag, setDiag] = createSignal("");
   const [matricula, setMatricula] = createSignal("");
   const [senha, setSenha] = createSignal("");
   const salvarPonto = () =>
@@ -130,6 +131,14 @@ export function Ajustes(): JSX.Element {
                 Mouse nos outros apps:{" "}
                 {mouseService() ? "funcionando" : phoneState().mouse === "ligado" ? "ligado, mas o app do celular ainda não conectou" : phoneState().mouse || "verificando…"}
               </span>
+              <Show when={!mouseService()}>
+                <button class="btn ghost sm" onClick={() => void cmd<{ texto: string }>("mouse_diag").then((r) => setDiag(r.texto), (e: Error) => setDiag(e.message))}>
+                  Diagnóstico do mouse
+                </button>
+              </Show>
+              <Show when={diag()}>
+                <pre class="diag">{diag()}</pre>
+              </Show>
             </Show>
             <Show when={phoneState().erro}>
               <span class="err">{phoneState().erro}</span>

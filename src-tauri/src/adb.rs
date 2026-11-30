@@ -111,28 +111,61 @@ fn adb(exe: &Path, args: &[&str]) -> Result<String, String> {
     if ok { Ok(out) } else { Err(out.trim().to_string()) }
 }
 
+/// What the phone says about the mouse service, for the settings screen (the user can't see logcat).
+pub fn mouse_diag() -> Result<String, String> {
+    let (exe, serial) = current()?;
+    let mut out = String::new();
+    let mut add = |title: &str, text: String| {
+        out.push_str(&format!("== {title}\n{}\n", text.trim()));
+    };
+    let acc = shell(&exe, &serial, &["dumpsys", "accessibility"]).unwrap_or_else(|e| e);
+    add("acessibilidade", acc.lines().filter(|l| l.contains("ilhabox") || l.contains("Bound services") || l.contains("Enabled services") || l.contains("Crashed")).take(12).collect::<Vec<_>>().join("\n"));
+    add("app rodando (pid)", shell(&exe, &serial, &["pidof", "com.ilhabox"]).unwrap_or_else(|e| e));
+    add("túneis", adb(&exe, &["-s", &serial, "reverse", "--list"]).unwrap_or_else(|e| e));
+    let log = adb(&exe, &["-s", &serial, "logcat", "-d", "-t", "400", "-v", "time", "IlhaBoxMouse:V", "AndroidRuntime:E", "*:S"]).unwrap_or_else(|e| e);
+    add("registro", log.lines().rev().take(25).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n"));
+    Ok(out)
+}
+
 /// Turns on the app's accessibility service (the PC mouse in the other apps). Kept alongside any
 /// service already on; the adb shell may change this setting, other apps may not.
 fn enable_mouse(exe: &Path, serial: &str) -> Result<(), String> {
     const SERVICE: &str = "com.ilhabox/com.ilhabox.Mouse";
-    let now = shell(exe, serial, &["settings", "get", "secure", "enabled_accessibility_services"])?;
-    let now = now.trim();
-    let list: Vec<&str> = now.split(':').filter(|s| !s.is_empty() && *s != "null").collect();
-    if !list.iter().any(|s| *s == SERVICE || *s == "com.ilhabox/.Mouse") {
-        let value = list.into_iter().chain([SERVICE]).collect::<Vec<_>>().join(":");
+    let put = |list: &[&str]| -> Result<(), String> {
+        let value = if list.is_empty() { "\"\"".to_string() } else { list.join(":") };
         let out = shell(exe, serial, &["settings", "put", "secure", "enabled_accessibility_services", &value])?;
-        if out.to_lowercase().contains("denial") || out.to_lowercase().contains("security") {
+        let low = out.to_lowercase();
+        if low.contains("denial") || low.contains("security") {
             return Err(format!("o Android não deixou o PC ligar ({}); ligue à mão em Configurações › Acessibilidade › IlhaBox · mouse do PC", out.trim()));
         }
-        shell(exe, serial, &["settings", "put", "secure", "accessibility_enabled", "1"])?;
-        thread::sleep(Duration::from_millis(800));
-    }
-    let state = shell(exe, serial, &["dumpsys", "accessibility"]).unwrap_or_default();
-    if state.contains("com.ilhabox/.Mouse") || state.contains("com.ilhabox/com.ilhabox.Mouse") {
         Ok(())
-    } else {
-        Err("configurei, mas o Android não ativou; ligue à mão em Configurações › Acessibilidade › IlhaBox · mouse do PC".into())
+    };
+    // "Bound" = the Android actually started it (enabled alone can mean it crashed or was never bound).
+    let bound = || {
+        let d = shell(exe, serial, &["dumpsys", "accessibility"]).unwrap_or_default();
+        d.lines().any(|l| l.contains("Bound services") && (l.contains("IlhaBox") || l.contains("com.ilhabox")))
+    };
+    let now = shell(exe, serial, &["settings", "get", "secure", "enabled_accessibility_services"])?;
+    let others: Vec<&str> = now.trim().split(':').filter(|s| !s.is_empty() && *s != "null" && !s.starts_with("com.ilhabox/")).collect();
+    let ours_on = now.contains("com.ilhabox/");
+    if ours_on && bound() {
+        return Ok(());
     }
+    // Off, or on but not running (an app update can leave it like that): switch it off and on again.
+    if ours_on {
+        put(&others)?;
+        thread::sleep(Duration::from_millis(600));
+    }
+    put(&others.iter().copied().chain([SERVICE]).collect::<Vec<_>>())?;
+    shell(exe, serial, &["settings", "put", "secure", "accessibility_enabled", "1"])?;
+    for _ in 0..6 {
+        thread::sleep(Duration::from_millis(500));
+        if bound() {
+            diag::log("mouse nos outros apps ligado no celular");
+            return Ok(());
+        }
+    }
+    Err("ativei, mas o Android não iniciou o serviço; desligue e ligue em Configurações › Acessibilidade › IlhaBox · mouse do PC".into())
 }
 
 fn shell(exe: &Path, serial: &str, cmd: &[&str]) -> Result<String, String> {
