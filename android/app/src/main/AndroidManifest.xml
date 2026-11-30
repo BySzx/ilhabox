@@ -24,6 +24,20 @@
             </intent-filter>
         </activity>
 
+        <!-- The PC mouse in the other apps (EasyPac…). Switched on by the PC over adb. -->
+        <service
+            android:name=".Mouse"
+            android:exported="true"
+            android:label="IlhaBox · mouse do PC"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/mouse" />
+        </service>
+
         <!-- Receives the API key from the PC. DUMP is held by the adb shell, not by other apps. -->
         <receiver
             android:name=".Chave"

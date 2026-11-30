@@ -109,6 +109,23 @@ fn adb(exe: &Path, args: &[&str]) -> Result<String, String> {
     if ok { Ok(out) } else { Err(out.trim().to_string()) }
 }
 
+/// Turns on the app's accessibility service (the PC mouse in the other apps). Kept alongside any
+/// service already on; the adb shell may change this setting, other apps may not.
+fn enable_mouse(exe: &Path, serial: &str) -> Result<(), String> {
+    const SERVICE: &str = "com.ilhabox/com.ilhabox.Mouse";
+    let now = shell(exe, serial, &["settings", "get", "secure", "enabled_accessibility_services"])?;
+    let now = now.trim();
+    let list: Vec<&str> = now.split(':').filter(|s| !s.is_empty() && *s != "null").collect();
+    if list.iter().any(|s| *s == SERVICE || *s == "com.ilhabox/.Mouse") {
+        return Ok(());
+    }
+    let value = list.into_iter().chain([SERVICE]).collect::<Vec<_>>().join(":");
+    shell(exe, serial, &["settings", "put", "secure", "enabled_accessibility_services", &value])?;
+    shell(exe, serial, &["settings", "put", "secure", "accessibility_enabled", "1"])?;
+    diag::log("mouse nos outros apps ligado no celular");
+    Ok(())
+}
+
 fn shell(exe: &Path, serial: &str, cmd: &[&str]) -> Result<String, String> {
     let mut args = vec!["-s", serial, "shell"];
     args.extend_from_slice(cmd);
@@ -212,6 +229,9 @@ fn setup(app: &AppHandle, exe: &Path, serial: &str, model: &str, key: &str) -> P
     }
     if let Err(e) = give_key(exe, serial, key) {
         diag::log(&format!("chave nao entregue: {e}"));
+    }
+    if let Err(e) = enable_mouse(exe, serial) {
+        diag::log(&format!("mouse nos outros apps nao ligou: {e}"));
     }
     p.easypacs = find_easypacs(exe, serial);
     if config::get().abrir_ao_conectar {
