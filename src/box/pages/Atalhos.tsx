@@ -1,8 +1,8 @@
-import { Check, ClipboardCopy, Eye, EyeOff, Globe, House, MessageCircle, Pencil, Plus, Power, Rocket, Smartphone, Trash2, Type, X } from "lucide-solid";
+import { Check, ClipboardCopy, Eye, EyeOff, Fingerprint, Globe, House, MessageCircle, Pencil, Plus, Power, Rocket, Smartphone, Trash2, Type, X } from "lucide-solid";
 import { createMemo, createSignal, For, Show, type JSX } from "solid-js";
 import { unwrap } from "solid-js/store";
 import { cmd, phone } from "../../lib/api";
-import { appName, config, dayText, phoneState, startOfDay, type Atalho, type Config } from "../../lib/state";
+import { appName, config, dayText, phoneState, ponto, startOfDay, type Atalho, type Config } from "../../lib/state";
 import { feedback, note } from "../ui";
 
 const ICON: Record<Atalho["tipo"], (p: { size: number }) => JSX.Element> = {
@@ -66,18 +66,35 @@ export function Atalhos(): JSX.Element {
   const [picked, setPicked] = createSignal<string | null>(null);
   const [sheet, setSheet] = createSignal<{ a: Atalho; index: number } | null>(null);
   const home = () => (phone ? phone.home() : void cmd("celular_home").catch(feedback));
-  // Two taps: the first arms it for 3 s, the second shuts the PC down (a brush of the finger never does).
-  const [armed, setArmed] = createSignal(false);
+  // Two taps: the first arms it for 3 s, the second does it (a brush of the finger never does).
+  const [armed, setArmed] = createSignal<string | null>(null);
   let armT = 0;
-  const shutdown = () => {
-    if (!armed()) {
-      setArmed(true);
+  const twoTaps = (id: string, go: () => void) => () => {
+    if (armed() !== id) {
+      setArmed(id);
       clearTimeout(armT);
-      armT = window.setTimeout(() => setArmed(false), 3000);
+      armT = window.setTimeout(() => setArmed(null), 3000);
       return;
     }
-    setArmed(false);
-    void cmd("desligar_pc").then(() => note("Desligando o PC…"), feedback);
+    setArmed(null);
+    go();
+  };
+  const shutdown = twoTaps("sys:desligar", () => void cmd("desligar_pc").then(() => note("Desligando o PC…"), feedback));
+  const [punching, setPunching] = createSignal(false);
+  const punch = twoTaps("sys:ponto", () => {
+    if (punching()) return;
+    setPunching(true);
+    note("Batendo o ponto…");
+    void cmd<{ msg: string }>("bater_ponto")
+      .then((r) => note(r.msg), feedback)
+      .finally(() => setPunching(false));
+  });
+  const lastPunch = () => {
+    const em = ponto()?.ultimo?.em;
+    if (!em) return null;
+    const d = new Date(em);
+    const today = new Date().toDateString() === d.toDateString();
+    return `último ${today ? "às" : d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
   };
   const fresh = (): Atalho => ({ id: `a${Date.now().toString(36)}`, nome: "", tipo: "texto", valor: "", colar: true, cor: CORES[config.atalhos.length % CORES.length] });
 
@@ -100,10 +117,18 @@ export function Atalhos(): JSX.Element {
       {
         id: "sys:desligar",
         icon: Power,
-        title: armed() ? "Toque de novo" : "Desligar PC",
-        sub: armed() ? "pra desligar agora" : "pausa o apontamento e desliga",
-        cls: armed() ? "sys power armed" : "sys power",
+        title: armed() === "sys:desligar" ? "Toque de novo" : "Desligar PC",
+        sub: armed() === "sys:desligar" ? "pra desligar agora" : "pausa o apontamento e desliga",
+        cls: armed() === "sys:desligar" ? "sys power armed" : "sys power",
         run: shutdown,
+      },
+      {
+        id: "sys:ponto",
+        icon: Fingerprint,
+        title: punching() ? "Batendo…" : armed() === "sys:ponto" ? "Toque de novo" : "Bater ponto",
+        sub: armed() === "sys:ponto" ? "pra registrar agora" : !ponto()?.salvo ? "salve matrícula e senha nos Ajustes do PC" : (lastPunch() ?? "Ahgora · Batida Online"),
+        cls: armed() === "sys:ponto" ? "sys ponto armed" : ponto()?.salvo ? "sys ponto" : "sys ponto off",
+        run: ponto()?.salvo ? punch : () => note("Salve a matrícula e a senha em Ajustes › Ponto, no PC", true),
       },
       {
         id: "sys:resumo",

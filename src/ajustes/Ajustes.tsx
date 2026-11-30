@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, Check, MapPin, Monitor, Plus, Search, Smartphone, T
 import { createEffect, createSignal, For, on, onMount, Show, type JSX } from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import { cmd, online } from "../lib/api";
-import { clima, config, entryText, phoneState, update, type Atalho, type Config } from "../lib/state";
+import { clima, config, entryText, phoneState, ponto, update, type Atalho, type Config } from "../lib/state";
 
 const STATUS: Record<string, string> = {
   conectado: "Conectado",
@@ -56,6 +56,17 @@ export function Ajustes(): JSX.Element {
   };
   const addAtalho = () =>
     edit(() => setDraft("atalhos", (l) => [...l, { id: `a${Date.now().toString(36)}`, nome: "Novo atalho", tipo: "texto", valor: "", colar: true, cor: "#60a5fa" }]));
+  const [matricula, setMatricula] = createSignal("");
+  const [senha, setSenha] = createSignal("");
+  const salvarPonto = () =>
+    void cmd("ponto_salvar", { matricula: matricula() || ponto()?.matricula || "", senha: senha() }).then(
+      () => {
+        setSenha("");
+        setMatricula("");
+        setSaved("Ponto configurado");
+      },
+      (e: Error) => setSaved(e.message),
+    );
   const [busca, setBusca] = createSignal("");
   const [achados, setAchados] = createSignal<{ nome: string; lat: number; lon: number }[]>([]);
   const buscar = () => {
@@ -336,6 +347,34 @@ export function Ajustes(): JSX.Element {
               </div>
             )}
           </For>
+        </section>
+
+        <section class="box">
+          <h2>Ponto (Ahgora · Batida Online)</h2>
+          <span class="hint">
+            {ponto()?.navegador ? `Extensão encontrada no ${ponto()!.navegador}.` : "Não achei a extensão Batida Online no Brave, Chrome ou Edge."}{" "}
+            {ponto()?.salvo ? `Matrícula ${ponto()!.matricula} salva; a senha fica no Gerenciador de Credenciais do Windows.` : "A senha fica no Gerenciador de Credenciais do Windows, nunca nos arquivos do app nem no celular."}
+            {ponto()?.ultimo ? ` Último ponto: ${new Date(ponto()!.ultimo!.em).toLocaleString("pt-BR")}.` : ""}
+          </span>
+          <div class="row">
+            <label class="field small">
+              Matrícula
+              <input value={matricula()} placeholder={ponto()?.matricula ?? ""} onInput={(e) => setMatricula(e.currentTarget.value)} />
+            </label>
+            <label class="field small">
+              Senha
+              <input type="password" value={senha()} placeholder={ponto()?.salvo ? "••••••" : ""} onInput={(e) => setSenha(e.currentTarget.value)} />
+            </label>
+            <button class="btn" disabled={!senha() || !(matricula() || ponto()?.matricula)} onClick={salvarPonto}>
+              Salvar
+            </button>
+            <Show when={ponto()?.salvo}>
+              <button class="btn ghost" onClick={() => void cmd("ponto_apagar").then(() => setSaved("Matrícula e senha apagadas"), (e: Error) => setSaved(e.message))}>
+                Apagar
+              </button>
+            </Show>
+          </div>
+          <span class="hint">No celular, em Atalhos, o "Bater ponto" abre a extensão, preenche e aperta Bater Ponto (toque duas vezes).</span>
         </section>
 
         <section class="box">

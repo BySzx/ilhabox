@@ -136,6 +136,8 @@ input[type="time"] { font-family: var(--mono); }
 .wx-sources { display: grid; gap: 8px; font-size: 12px; }
 .wx-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .wx-chip.off { opacity: 0.45; }
+.wx-old { font-size: 12px; color: #fbbf24; }
+.wx-falha { margin: 0 0 10px; padding: 6px 10px; border-radius: 10px; background: rgba(251, 191, 36, 0.12); color: #fcd34d; font-size: 12px; }
 .wx-radar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
 .wx-measured { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 12px; color: #86efac; }
 .wx-icon { position: relative; display: grid; }
@@ -290,6 +292,8 @@ input[type="time"] { font-family: var(--mono); }
 .tile.off { opacity: 0.5; }
 .tile.sys.power { --c: #f87171; }
 .tile.sys.power.armed { --c: #ef4444; animation: pulse 0.8s ease-in-out infinite; }
+.tile.sys.ponto { --c: #34d399; }
+.tile.sys.ponto.armed { --c: #10b981; animation: pulse 0.8s ease-in-out infinite; }
 @keyframes pulse { 50% { transform: scale(0.97); } }
 
 /* ------------------------------------------------------------ overlays */

@@ -117,7 +117,7 @@ export const [loaded, setLoaded] = createSignal(false);
 
 export type Cond = "sol" | "parcial" | "nublado" | "neblina" | "chuva" | "tempestade";
 export type Clima = {
-  erro?: string; buscando?: string; local?: string; origem?: "manual" | "windows" | "internet";
+  erro?: string; buscando?: string; falha?: string; local?: string; origem?: "manual" | "windows" | "internet";
   temp?: number; sensacao?: number | null; umidade?: number | null; vento?: number | null; min?: number; max?: number;
   cond?: Cond; dia?: boolean; chuva?: number; mm?: number; diferenca?: number;
   previsto?: number | null; horas?: { t: number; temp: number; mm: number }[]; em?: number;
@@ -126,6 +126,9 @@ export type Clima = {
   alertas?: { evento: string; grau: string; ate: number | null; texto: string }[];
 };
 export const [clima, setClima] = createSignal<Clima | null>(null);
+
+export type Ponto = { matricula: string | null; salvo: boolean; navegador: string | null; ultimo: { em: number; msg: string } | null };
+export const [ponto, setPonto] = createSignal<Ponto | null>(null);
 
 export function initState(): void {
   on<Media>("media", (m) => {
@@ -158,6 +161,7 @@ export function initState(): void {
   });
   on<{ locked: boolean }>("pc", (v) => setPcLocked(!!v?.locked));
   on<Clima>("clima", setClima);
+  on<Ponto>("ponto", setPonto);
   setInterval(() => setNow(Date.now()), 250);
 }
 

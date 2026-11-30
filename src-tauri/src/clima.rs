@@ -11,11 +11,14 @@ use parking_lot::Mutex;
 use reqwest::Client;
 use serde_json::{json, Value};
 use std::sync::mpsc::{channel, Sender};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 
-const EVERY: Duration = Duration::from_secs(15 * 60);
+const EVERY_MS: i64 = 15 * 60_000;
+/// A round never takes longer than this; whatever did not answer is left out.
+const ROUND_MAX: Duration = Duration::from_secs(90);
 
 #[derive(Clone, PartialEq)]
 struct Place {
@@ -28,15 +31,19 @@ struct Place {
 static KICK: OnceLock<Sender<()>> = OnceLock::new();
 static AUTO: Mutex<Option<(Place, i64)>> = Mutex::new(None);
 
-fn http() -> &'static Client {
-    static C: OnceLock<Client> = OnceLock::new();
-    C.get_or_init(|| {
-        Client::builder()
-            .user_agent(concat!("IlhaBox/", env!("CARGO_PKG_VERSION"), " https://github.com/BySzx/ilhabox-releases"))
-            .timeout(Duration::from_secs(12))
-            .build()
-            .unwrap_or_default()
-    })
+fn new_client() -> Client {
+    Client::builder()
+        .user_agent(concat!("IlhaBox/", env!("CARGO_PKG_VERSION"), " https://github.com/BySzx/ilhabox-releases"))
+        .timeout(Duration::from_secs(12))
+        .build()
+        .unwrap_or_default()
+}
+
+/// One client per round: its connections belong to that round's runtime and go away with it.
+static CLIENT: Mutex<Option<Client>> = Mutex::new(None);
+
+fn http() -> Client {
+    CLIENT.lock().get_or_insert_with(new_client).clone()
 }
 
 async fn get(url: &str) -> Option<Value> {
@@ -51,7 +58,6 @@ pub fn refresh() {
 
 static STEP: Mutex<&'static str> = Mutex::new("");
 static SHOWN: AtomicBool = AtomicBool::new(false);
-static ROUND: AtomicU64 = AtomicU64::new(0);
 
 /// While nothing was shown yet, the phone sees which step is running instead of a bare "buscando".
 fn step(s: &'static str) {
@@ -62,28 +68,95 @@ fn step(s: &'static str) {
     }
 }
 
+static GOOD: Mutex<Option<Value>> = Mutex::new(None);
+static FILE: OnceLock<PathBuf> = OnceLock::new();
+
+/// Fresh weather: shown, and kept on disk so the next start (often before the network is up) opens with it.
 fn show(v: Value) {
     SHOWN.store(true, Ordering::Relaxed);
+    if let Some(f) = FILE.get() {
+        let _ = std::fs::write(f, v.to_string());
+    }
+    *GOOD.lock() = Some(v.clone());
     bus::keep("clima", v);
 }
 
-pub fn spawn() {
+/// Nothing new: the last good weather stays on screen with a note, instead of an error.
+fn fail(msg: &str) {
+    SHOWN.store(true, Ordering::Relaxed);
+    diag::log(&format!("clima: {msg}"));
+    match GOOD.lock().clone() {
+        Some(mut v) => {
+            v["falha"] = json!(msg);
+            bus::keep("clima", v);
+        }
+        None => bus::keep("clima", json!({ "erro": msg })),
+    }
+}
+
+/// Checks the wall clock every 30 s (a sleeping or locked PC doesn't stretch the 15 min) and runs
+/// each round on its own small runtime with a hard time limit, so one stuck request can never stop
+/// the weather from updating again. A round with no answer (PC just turned on, network not up yet)
+/// is retried in 30 s, 1, 2 and then every 5 min until one works.
+pub fn spawn(dir: &Path) {
+    let file = dir.join("clima.json");
+    if let Some(v) = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
+        *GOOD.lock() = Some(v.clone());
+        SHOWN.store(true, Ordering::Relaxed);
+        bus::keep("clima", v);
+    }
+    let _ = FILE.set(file);
     let (tx, rx) = channel();
     let _ = KICK.set(tx);
-    std::thread::spawn(move || loop {
-        let round = ROUND.fetch_add(1, Ordering::Relaxed) + 1;
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs(60));
-            if ROUND.load(Ordering::Relaxed) == round && !SHOWN.load(Ordering::Relaxed) {
-                let s = *STEP.lock();
-                diag::log(&format!("clima travou em: {s}"));
-                bus::keep("clima", json!({ "erro": format!("demorou demais ({s}); tento de novo em 15 min") }));
+    std::thread::spawn(move || {
+        const RETRY_S: [i64; 4] = [30, 60, 120, 300];
+        let mut due = 0i64;
+        let mut misses = 0usize;
+        let mut kicked = false;
+        loop {
+            if kicked || pc::now_ms() >= due {
+                while rx.try_recv().is_ok() {}
+                let started = pc::now_ms();
+                if round() {
+                    misses = 0;
+                    due = started + EVERY_MS;
+                } else {
+                    due = pc::now_ms() + RETRY_S[misses.min(RETRY_S.len() - 1)] * 1000;
+                    misses += 1;
+                }
             }
-        });
-        tauri::async_runtime::block_on(run());
-        let _ = rx.recv_timeout(EVERY);
-        while rx.try_recv().is_ok() {}
+            kicked = rx.recv_timeout(Duration::from_secs(30)).is_ok();
+        }
     });
+}
+
+/// True when this round put fresh weather on screen.
+fn round() -> bool {
+    let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+        Ok(rt) => rt,
+        Err(e) => {
+            diag::log(&format!("clima: sem runtime: {e}"));
+            return false;
+        }
+    };
+    *CLIENT.lock() = Some(new_client());
+    let started = pc::now_ms();
+    let result = rt.block_on(async { tokio::time::timeout(ROUND_MAX, run()).await });
+    rt.shutdown_timeout(Duration::from_secs(2));
+    *CLIENT.lock() = None;
+    match result {
+        Ok(ok) => ok,
+        Err(_) => {
+            let s = *STEP.lock();
+            diag::log(&format!("clima: rodada cortada em {s} depois de {} s", (pc::now_ms() - started) / 1000));
+            // The forecasts may already be on screen; only an empty round counts as a miss.
+            let fresh = GOOD.lock().as_ref().and_then(|v| v["em"].as_i64()).is_some_and(|em| em >= started);
+            if !fresh {
+                fail(&format!("demorou demais ({s}); tentando de novo"));
+            }
+            fresh
+        }
+    }
 }
 
 async fn text(url: &str) -> Option<String> {
@@ -91,11 +164,11 @@ async fn text(url: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&b).into_owned())
 }
 
-async fn run() {
+async fn run() -> bool {
     step("procurando sua localização");
     let Some(place) = place().await else {
-        show(json!({ "erro": "não consegui achar sua localização; escolha a cidade em Ajustes" }));
-        return;
+        fail("não consegui achar sua localização (sem internet?); se continuar, escolha a cidade em Ajustes");
+        return false;
     };
     step("lendo as previsões");
     let (lat, lon) = (place.lat, place.lon);
@@ -108,10 +181,10 @@ async fn run() {
         format!("https://api.met.no/weatherapi/locationforecast/2.0/compact?lat={lat:.4}&lon={lon:.4}"),
         format!("https://wttr.in/{lat:.4},{lon:.4}?format=j1"),
     ];
-    let jobs = urls.map(|u| tauri::async_runtime::spawn(async move { get(&u).await }));
-    let cptec_job = tauri::async_runtime::spawn(text_owned(fontes::cptec_url(lat, lon)));
-    let station_job = tauri::async_runtime::spawn(measured(lat, lon, clock));
-    let alerts_job = tauri::async_runtime::spawn(alerts(lat, lon, city(&place.nome), clock.now));
+    let jobs = urls.map(|u| tokio::spawn(async move { get(&u).await }));
+    let cptec_job = tokio::spawn(text_owned(fontes::cptec_url(lat, lon)));
+    let station_job = tokio::spawn(measured(lat, lon, clock));
+    let alerts_job = tokio::spawn(alerts(lat, lon, city(&place.nome), clock.now));
     let mut answers = Vec::new();
     for j in jobs {
         answers.push(j.await.ok().flatten());
@@ -137,28 +210,32 @@ async fn run() {
         .collect();
     let publish = |measured: Option<&fontes::Measured>, alerts: &[fontes::Alert], status: &[Value]| {
         if all.iter().all(|r| r.agora.is_none()) && measured.is_none() {
-            show(json!({ "erro": "nenhuma fonte de clima respondeu", "local": place.nome, "fontes": status }));
-            return;
+            return false;
         }
         let mut out = fontes::merge(&all, measured, alerts, clock);
         out["local"] = json!(place.nome);
         out["origem"] = json!(place.origem);
         out["fontes"] = json!(status);
         show(out);
+        true
     };
     let waiting = |nome: &str| json!({ "nome": nome, "ok": false, "esperando": true });
-    publish(None, &[], &[status.clone(), vec![waiting("INMET estação"), waiting("INMET avisos")]].concat());
+    let mut ok = publish(None, &[], &[status.clone(), vec![waiting("INMET estação"), waiting("INMET avisos")]].concat());
 
     step("lendo a estação do INMET");
     let measured = station_job.await.ok().flatten();
     status.push(json!({ "nome": "INMET estação", "ok": measured.is_some() }));
-    publish(measured.as_ref(), &[], &[status.clone(), vec![waiting("INMET avisos")]].concat());
+    ok |= publish(measured.as_ref(), &[], &[status.clone(), vec![waiting("INMET avisos")]].concat());
 
     step("lendo os avisos do INMET");
     let (alerts, alerts_ok) = alerts_job.await.unwrap_or((Vec::new(), false));
     status.push(json!({ "nome": "INMET avisos", "ok": alerts_ok }));
-    publish(measured.as_ref(), &alerts, &status);
+    ok |= publish(measured.as_ref(), &alerts, &status);
     diag::log(&format!("clima {} fontes={} medido={} avisos={}", place.nome, all.iter().map(|r| r.fonte).collect::<Vec<_>>().join(","), measured.is_some(), alerts.len()));
+    if !ok {
+        fail("nenhuma fonte de clima respondeu (sem internet?); tentando de novo");
+    }
+    ok
 }
 
 async fn text_owned(url: String) -> Option<String> {
@@ -203,7 +280,7 @@ async fn alerts(lat: f64, lon: f64, city: String, now: i64) -> (Vec<fontes::Aler
         if pc::now_ms() - started > 40_000 {
             break;
         }
-        let jobs: Vec<_> = chunk.iter().cloned().map(|l| tauri::async_runtime::spawn(async move { (text(&l).await, l) })).collect();
+        let jobs: Vec<_> = chunk.iter().cloned().map(|l| tokio::spawn(async move { (text(&l).await, l) })).collect();
         for j in jobs {
             if let Ok((Some(x), l)) = j.await {
                 CAPS.lock().push((l, x));
@@ -284,7 +361,8 @@ async fn place_name(lat: f64, lon: f64) -> Option<String> {
 /// City search for the settings (Open-Meteo geocoding).
 pub fn search(text: &str) -> Result<Value, String> {
     let url = reqwest::Url::parse_with_params("https://geocoding-api.open-meteo.com/v1/search", &[("name", text), ("count", "6"), ("language", "pt")]).map_err(|e| e.to_string())?;
-    let v = tauri::async_runtime::block_on(get(url.as_str())).ok_or("busca de cidade sem resposta")?;
+    let client = new_client();
+    let v: Value = tauri::async_runtime::block_on(async { client.get(url.as_str()).send().await.ok()?.error_for_status().ok()?.json().await.ok() }).ok_or("busca de cidade sem resposta")?;
     let list: Vec<Value> = v["results"]
         .as_array()
         .map(|l| {

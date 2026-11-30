@@ -67,6 +67,7 @@ export function seed(f: Fire): void {
   fire("whats-history", msgs);
   fire("phone", { status: "conectado", serial: "R58N", modelo: "SM A105M", easypacs: ["br.com.easypac.monitoramento", "br.com.easypac.supervisor"], appVersao: 1, erro: "" });
   fire("update", { current: "0.1.0", version: null });
+  fire("ponto", { matricula: "1234", salvo: true, navegador: "Brave (Default)", ultimo: { em: now - 3 * 3_600_000, msg: "Batida registrada" } });
   const h0 = Math.ceil(now / 3_600_000) * 3_600_000;
   fire("clima", {
     local: "Centro, Cidade Exemplo", origem: "windows", temp: 26.5, sensacao: 28.5, umidade: 70, vento: 12, min: 19.5, max: 28.6,

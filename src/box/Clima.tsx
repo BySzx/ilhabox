@@ -39,6 +39,13 @@ const day = (t: number) => new Date(t).toLocaleString("pt-BR", { weekday: "short
 const hour = (t: number) => new Date(t).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
 const RANK = ["Perigo potencial", "Perigo", "Grande perigo"];
+
+/** Minutes since the weather on screen was fetched. */
+const ageMin = () => {
+  const em = clima()?.em;
+  return em ? Math.max(0, Math.round((now() - em) / 60000)) : null;
+};
+const ago = (m: number) => (m < 60 ? `há ${m} min` : `há ${Math.floor(m / 60)} h${m % 60 >= 10 ? ` ${m % 60} min` : ""}`);
 type Aviso = { evento: string; grau: string; ate: number | null; texto: string };
 
 /** Closed warnings, per phone; one comes back only if it gets worse or is extended. */
@@ -83,7 +90,13 @@ export function ClimaMini(): JSX.Element {
   const [open, setOpen] = createSignal(false);
   return (
     <>
-      <button class="wx-mini" onClick={() => setOpen(true)}>
+      <button
+        class="wx-mini"
+        onClick={() => {
+          if ((ageMin() ?? 99) >= 20) void cmd("clima_atualizar").catch(() => undefined);
+          setOpen(true);
+        }}
+      >
         <Show when={clima()?.temp != null} fallback={<span class="dim wx-wait">{clima()?.erro ? "clima indisponível · toque" : `${clima()?.buscando ?? "buscando clima"}…`}</span>}>
           <div class="wx-now">
             <span class="wx-icon">
@@ -95,9 +108,9 @@ export function ClimaMini(): JSX.Element {
           <span class="wx-range mono">
             {deg(clima()?.min)} / {deg(clima()?.max)}
           </span>
-          <span class="wx-rain-line">
-            <Droplets size={13} /> {clima()?.chuva ?? 0}%
-          </span>
+          <Show when={(ageMin() ?? 0) >= 30} fallback={<span class="wx-rain-line"><Droplets size={13} /> {clima()?.chuva ?? 0}%</span>}>
+            <span class="wx-old">{ago(ageMin()!)}</span>
+          </Show>
         </Show>
       </button>
       <Show when={open()}>
@@ -109,7 +122,6 @@ export function ClimaMini(): JSX.Element {
 
 function ClimaSheet(p: { close: () => void }): JSX.Element {
   const c = () => clima() ?? {};
-  const age = () => (c().em ? Math.max(0, Math.round((now() - (c().em ?? 0)) / 60000)) : null);
   const trust = () => {
     const d = c().diferenca ?? 0;
     return d <= 1.5 ? "concordam" : d <= 3 ? "divergem um pouco" : "divergem bastante";
@@ -134,6 +146,9 @@ function ClimaSheet(p: { close: () => void }): JSX.Element {
             <X size={20} />
           </button>
         </div>
+        <Show when={c().falha && c().temp != null}>
+          <p class="wx-falha">Sem atualização {ageMin() != null ? ago(ageMin()!) : ""}: {c().falha}</p>
+        </Show>
         <Show when={c().temp != null} fallback={<p class="dim">{c().erro ?? `${c().buscando ?? "Buscando"}…`}</p>}>
           <div class="wx-main">
             <CondIcon cond={c().cond} dia={c().dia} size={56} />
@@ -157,7 +172,7 @@ function ClimaSheet(p: { close: () => void }): JSX.Element {
             </div>
           </div>
           <div class="wx-hours">
-            <For each={c().horas ?? []}>
+            <For each={(c().horas ?? []).filter((h) => h.t > now() - 3_600_000)}>
               {(h) => (
                 <div class="wx-hour" classList={{ wet: h.mm >= 0.2 }}>
                   <span class="dim">{hour(h.t)}</span>
@@ -201,7 +216,7 @@ function ClimaSheet(p: { close: () => void }): JSX.Element {
           <div class="wx-sources">
             <span class="dim">
               {(c().fontes ?? []).filter((f) => f.ok).length} de {(c().fontes ?? []).length} fontes responderam · modelos {trust()} (diferença de {c().diferenca}°)
-              {age() != null ? ` · atualizado há ${age()} min` : ""}
+              {ageMin() != null ? ` · atualizado ${ago(ageMin()!)}` : ""}
             </span>
             <div class="wx-chips">
               <For each={c().fontes ?? []}>

@@ -1,0 +1,316 @@
+//! Clock-in through the company's Ahgora "Batida Online" browser extension, exactly as by hand: the
+//! extension's own page opens in a browser tab, matrícula and senha are filled through UI Automation
+//! (straight into those two fields, never typed into whatever window is in front), "Bater Ponto" is
+//! pressed, the answer is read back and the tab closed. Only when the user taps it; nothing is
+//! scheduled. The password lives in the Windows Credential Manager: not in the app files, never sent
+//! to the phone, never returned by any command.
+
+use crate::{bus, diag, pc, watch};
+use parking_lot::Mutex;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::OnceLock;
+use std::thread;
+use std::time::{Duration, Instant};
+use windows::core::{BSTR, HSTRING, PWSTR};
+use windows::Win32::Foundation::{HWND, LPARAM};
+use windows::Win32::Security::Credentials::{CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC};
+use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::UI::Accessibility::{
+    IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern, IUIAutomationValuePattern, TreeScope_Descendants, UIA_ButtonControlTypeId,
+    UIA_ControlTypePropertyId, UIA_DocumentControlTypeId, UIA_EditControlTypeId, UIA_InvokePatternId, UIA_TextControlTypeId, UIA_ValuePatternId,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::{SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL, VK_W};
+use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowTextW, IsWindowVisible};
+
+const TARGET: &str = "IlhaBox/ponto-ahgora";
+
+// ---------------------------------------------------------------- credentials
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+pub fn save(matricula: &str, senha: &str) -> Result<Value, String> {
+    let (matricula, senha) = (matricula.trim(), senha);
+    if matricula.is_empty() || senha.is_empty() {
+        return Err("preencha matrícula e senha".into());
+    }
+    let mut target = wide(TARGET);
+    let mut user = wide(matricula);
+    let mut blob: Vec<u8> = senha.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let cred = CREDENTIALW {
+        Type: CRED_TYPE_GENERIC,
+        TargetName: PWSTR(target.as_mut_ptr()),
+        CredentialBlobSize: blob.len() as u32,
+        CredentialBlob: blob.as_mut_ptr(),
+        Persist: CRED_PERSIST_LOCAL_MACHINE,
+        UserName: PWSTR(user.as_mut_ptr()),
+        ..Default::default()
+    };
+    let r = unsafe { CredWriteW(&cred, 0) };
+    blob.iter_mut().for_each(|b| *b = 0);
+    r.map_err(|e| format!("não consegui guardar no Windows: {}", e.message()))?;
+    Ok(publish())
+}
+
+fn publish() -> Value {
+    let st = status();
+    bus::keep("ponto", st.clone());
+    st
+}
+
+pub fn forget() -> Result<Value, String> {
+    let _ = unsafe { CredDeleteW(&HSTRING::from(TARGET), CRED_TYPE_GENERIC, None) };
+    Ok(publish())
+}
+
+fn read() -> Option<(String, String)> {
+    unsafe {
+        let mut p: *mut CREDENTIALW = std::ptr::null_mut();
+        CredReadW(&HSTRING::from(TARGET), CRED_TYPE_GENERIC, None, &mut p).ok()?;
+        let c = &*p;
+        let user = c.UserName.to_string().unwrap_or_default();
+        let bytes = std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize);
+        let units: Vec<u16> = bytes.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+        let pass = String::from_utf16_lossy(&units);
+        CredFree(p as *const _);
+        Some((user, pass))
+    }
+}
+
+static LAST: Mutex<Option<Value>> = Mutex::new(None);
+static FILE: OnceLock<PathBuf> = OnceLock::new();
+
+pub fn init(dir: &Path) {
+    let f = dir.join("ponto.json");
+    if let Some(v) = std::fs::read_to_string(&f).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
+        *LAST.lock() = Some(v);
+    }
+    let _ = FILE.set(f);
+    publish();
+}
+
+/// What the screens may know: whether it is set up and the last clock-in. Never the password.
+pub fn status() -> Value {
+    let cred = read();
+    json!({
+        "matricula": cred.as_ref().map(|c| c.0.clone()),
+        "salvo": cred.is_some(),
+        "navegador": find_extension().map(|e| format!("{} ({})", e.browser, e.profile)),
+        "ultimo": LAST.lock().clone(),
+    })
+}
+
+// ---------------------------------------------------------------- the extension
+
+#[derive(Clone)]
+struct Ext {
+    browser: &'static str,
+    exe: PathBuf,
+    profile: String,
+    url: String,
+}
+
+const BROWSERS: [(&str, &str, &[&str]); 3] = [
+    ("Brave", r"BraveSoftware\Brave-Browser", &[r"BraveSoftware\Brave-Browser\Application\brave.exe"]),
+    ("Chrome", r"Google\Chrome", &[r"Google\Chrome\Application\chrome.exe"]),
+    ("Edge", r"Microsoft\Edge", &[r"Microsoft\Edge\Application\msedge.exe"]),
+];
+
+fn env_dir(k: &str) -> Option<PathBuf> {
+    std::env::var_os(k).map(PathBuf::from)
+}
+
+fn exe_for(rel: &[&str]) -> Option<PathBuf> {
+    ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"].iter().filter_map(|k| env_dir(k)).flat_map(|base| rel.iter().map(move |r| base.join(r))).find(|p| p.is_file())
+}
+
+fn mentions_ahgora(dir: &Path) -> bool {
+    let hit = |p: &Path| std::fs::read_to_string(p).map(|t| { let t = t.to_lowercase(); t.contains("ahgora") || t.contains("batida online") }).unwrap_or(false);
+    if hit(&dir.join("manifest.json")) {
+        return true;
+    }
+    std::fs::read_dir(dir.join("_locales")).map(|l| l.flatten().any(|d| hit(&d.path().join("messages.json")))).unwrap_or(false)
+}
+
+/// The Batida Online extension installed in Brave, Chrome or Edge (any profile), and its page.
+fn find_extension() -> Option<Ext> {
+    static CACHE: Mutex<Option<(Instant, Option<Ext>)>> = Mutex::new(None);
+    if let Some((at, hit)) = CACHE.lock().clone() {
+        if at.elapsed() < Duration::from_secs(300) {
+            return hit;
+        }
+    }
+    let local = env_dir("LOCALAPPDATA")?;
+    let found = BROWSERS.iter().find_map(|(browser, data, exes)| {
+        let exe = exe_for(exes)?;
+        let user_data = local.join(data).join("User Data");
+        let profiles = std::fs::read_dir(&user_data).ok()?.flatten().map(|d| d.file_name().to_string_lossy().into_owned()).filter(|n| n == "Default" || n.starts_with("Profile "));
+        for profile in profiles {
+            let Ok(exts) = std::fs::read_dir(user_data.join(&profile).join("Extensions")) else { continue };
+            for ext in exts.flatten() {
+                let id = ext.file_name().to_string_lossy().into_owned();
+                let Some(version) = std::fs::read_dir(ext.path()).ok().and_then(|v| v.flatten().map(|d| d.path()).filter(|p| p.is_dir()).max()) else { continue };
+                if !mentions_ahgora(&version) {
+                    continue;
+                }
+                let manifest: Value = std::fs::read_to_string(version.join("manifest.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+                let popup = manifest["action"]["default_popup"].as_str().or(manifest["browser_action"]["default_popup"].as_str()).unwrap_or("popup.html");
+                return Some(Ext { browser, exe, profile, url: format!("chrome-extension://{id}/{}", popup.trim_start_matches('/')) });
+            }
+        }
+        None
+    });
+    *CACHE.lock() = Some((Instant::now(), found.clone()));
+    found
+}
+
+// ---------------------------------------------------------------- clocking in
+
+struct Form {
+    hwnd: HWND,
+    doc: IUIAutomationElement,
+    matricula: IUIAutomationElement,
+    senha: IUIAutomationElement,
+    botao: IUIAutomationElement,
+}
+
+fn name(e: &IUIAutomationElement) -> String {
+    unsafe { e.CurrentName().map(|b| b.to_string().to_lowercase()).unwrap_or_default() }
+}
+
+fn all(ua: &IUIAutomation, root: &IUIAutomationElement, kind: i32) -> Vec<IUIAutomationElement> {
+    unsafe {
+        let Ok(cond) = ua.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(kind)) else { return Vec::new() };
+        let Ok(list) = root.FindAll(TreeScope_Descendants, &cond) else { return Vec::new() };
+        (0..list.Length().unwrap_or(0)).filter_map(|i| list.GetElement(i).ok()).collect()
+    }
+}
+
+/// The Batida Online form in this browser window, if it is the page shown.
+fn form(ua: &IUIAutomation, hwnd: HWND) -> Option<Form> {
+    unsafe {
+        let root = ua.ElementFromHandle(hwnd).ok()?;
+        let cond = ua.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_DocumentControlTypeId.0)).ok()?;
+        let doc = root.FindFirst(TreeScope_Descendants, &cond).ok()?;
+        let edits = all(ua, &doc, UIA_EditControlTypeId.0);
+        let senha = edits.iter().find(|e| e.CurrentIsPassword().is_ok_and(|b| b.as_bool()) || name(e).contains("senha"))?.clone();
+        let matricula = edits.iter().find(|e| name(e).contains("matr"))?.clone();
+        let botao = all(ua, &doc, UIA_ButtonControlTypeId.0).into_iter().find(|b| name(b).contains("bater"))?;
+        Some(Form { hwnd, doc, matricula, senha, botao })
+    }
+}
+
+fn browser_windows() -> Vec<HWND> {
+    unsafe extern "system" fn each(hwnd: HWND, out: LPARAM) -> windows::core::BOOL {
+        let out = unsafe { &mut *(out.0 as *mut Vec<HWND>) };
+        let mut class = [0u16; 64];
+        let n = unsafe { GetClassNameW(hwnd, &mut class) } as usize;
+        if unsafe { IsWindowVisible(hwnd) }.as_bool() && String::from_utf16_lossy(&class[..n]) == "Chrome_WidgetWin_1" {
+            out.push(hwnd);
+        }
+        true.into()
+    }
+    let mut out: Vec<HWND> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(Some(each), LPARAM(&mut out as *mut _ as isize));
+    }
+    out
+}
+
+fn title(hwnd: HWND) -> String {
+    let mut buf = [0u16; 256];
+    let n = unsafe { GetWindowTextW(hwnd, &mut buf) } as usize;
+    String::from_utf16_lossy(&buf[..n]).to_lowercase()
+}
+
+fn texts(ua: &IUIAutomation, doc: &IUIAutomationElement) -> Vec<String> {
+    all(ua, doc, UIA_TextControlTypeId.0).iter().filter_map(|e| unsafe { e.CurrentName() }.ok()).map(|b| b.to_string().trim().to_string()).filter(|t| !t.is_empty()).collect()
+}
+
+fn ctrl_w() {
+    let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } },
+    };
+    let seq = [key(VK_CONTROL, false), key(VK_W, false), key(VK_W, true), key(VK_CONTROL, true)];
+    unsafe {
+        SendInput(&seq, std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
+fn finish(ok: bool, msg: String) -> Result<Value, String> {
+    diag::log(&format!("ponto: {msg}"));
+    if ok {
+        let v = json!({ "em": pc::now_ms(), "msg": msg });
+        if let Some(f) = FILE.get() {
+            let _ = std::fs::write(f, v.to_string());
+        }
+        *LAST.lock() = Some(v);
+        publish();
+        Ok(json!({ "msg": msg }))
+    } else {
+        Err(msg)
+    }
+}
+
+/// One clock-in. Blocks for up to ~25 s.
+pub fn punch() -> Result<Value, String> {
+    let (matricula, senha) = read().ok_or("Salve a matrícula e a senha em Ajustes › Ponto")?;
+    let ext = find_extension().ok_or("Não achei a extensão Batida Online da Ahgora no Brave, Chrome ou Edge")?;
+    let ua = watch::automation().ok_or("UI Automation indisponível")?;
+
+    // Already open (a tab left from before)? Use it; else open the extension page.
+    let find = |all_windows: bool| -> Option<Form> {
+        let front = unsafe { GetForegroundWindow() };
+        let mut list = vec![front];
+        list.extend(browser_windows().into_iter().filter(|h| *h != front && (all_windows || ["batida", "ahgora", "ponto"].iter().any(|k| title(*h).contains(k)))));
+        list.into_iter().find_map(|h| form(&ua, h))
+    };
+    let mut f = find(false);
+    if f.is_none() {
+        Command::new(&ext.exe).arg(format!("--profile-directory={}", ext.profile)).arg(&ext.url).spawn().map_err(|e| format!("não consegui abrir o {}: {e}", ext.browser))?;
+        let start = Instant::now();
+        while f.is_none() && start.elapsed() < Duration::from_secs(15) {
+            thread::sleep(Duration::from_millis(500));
+            f = find(start.elapsed() > Duration::from_secs(6));
+        }
+    }
+    let f = f.ok_or_else(|| format!("A página da Batida Online não apareceu no {}; tente pela extensão", ext.browser))?;
+
+    let before = texts(&ua, &f.doc);
+    unsafe {
+        let set = |e: &IUIAutomationElement, v: &str| -> Result<(), String> {
+            let _ = e.SetFocus();
+            let p: IUIAutomationValuePattern = e.GetCurrentPatternAs(UIA_ValuePatternId).map_err(|e| e.message())?;
+            p.SetValue(&BSTR::from(v)).map_err(|e| e.message())
+        };
+        set(&f.matricula, &matricula).map_err(|e| format!("não consegui preencher a matrícula: {e}"))?;
+        set(&f.senha, &senha).map_err(|e| format!("não consegui preencher a senha: {e}"))?;
+        drop(senha);
+        thread::sleep(Duration::from_millis(250));
+        let b: IUIAutomationInvokePattern = f.botao.GetCurrentPatternAs(UIA_InvokePatternId).map_err(|e| format!("botão Bater Ponto: {}", e.message()))?;
+        b.Invoke().map_err(|e| format!("não consegui apertar Bater Ponto: {}", e.message()))?;
+    }
+
+    // The answer is whatever new text the page shows after the click.
+    let start = Instant::now();
+    let mut answer: Vec<String> = Vec::new();
+    while answer.is_empty() && start.elapsed() < Duration::from_secs(10) {
+        thread::sleep(Duration::from_millis(700));
+        answer = texts(&ua, &f.doc).into_iter().filter(|t| !before.contains(t) && t.chars().count() > 3).collect();
+    }
+    if answer.is_empty() {
+        return finish(false, "Apertei Bater Ponto, mas a página não respondeu; confira na aba que ficou aberta".into());
+    }
+    let msg: String = answer.join(" · ").chars().take(160).collect();
+    let lower = msg.to_lowercase();
+    let bad = ["erro", "inválid", "invalid", "incorret", "falh", "não foi", "nao foi", "bloquead"].iter().any(|k| lower.contains(k));
+    if !bad && unsafe { GetForegroundWindow() } == f.hwnd {
+        thread::sleep(Duration::from_millis(1500));
+        ctrl_w();
+    }
+    finish(!bad, msg)
+}

@@ -1,6 +1,6 @@
 //! Every action the phone or the settings window can ask for, by name (POST /api/cmd/{name}).
 
-use crate::{adb, clima, config, lyrics, media, pc, update, whats, work};
+use crate::{adb, clima, config, lyrics, media, pc, ponto, update, whats, work};
 use serde_json::{json, Value};
 use tauri::AppHandle;
 
@@ -111,6 +111,10 @@ pub fn run(app: &AppHandle, name: &str, args: Value) -> Result<Value, String> {
             }
             Ok(out)
         }
+        "ponto_salvar" => ponto::save(&str_arg(&args, "matricula"), &str_arg(&args, "senha")),
+        "ponto_apagar" => ponto::forget(),
+        "ponto_status" => Ok(ponto::status()),
+        "bater_ponto" => ponto::punch(),
         "clima_atualizar" => {
             clima::refresh();
             Ok(Value::Null)

@@ -13,6 +13,7 @@ mod lyrics;
 mod media;
 mod mouse;
 mod pc;
+mod ponto;
 mod server;
 mod update;
 mod watch;
@@ -126,7 +127,8 @@ pub fn run() {
             mouse::spawn(&config::get().mouse_lado);
             watch::spawn(dir.clone());
             update::spawn(app.handle().clone());
-            clima::spawn();
+            clima::spawn(&dir);
+            ponto::init(&dir);
 
             let open = MenuItem::with_id(app, "open", "Ajustes", true, None::<&str>)?;
             let phone = MenuItem::with_id(app, "phone", "Mostrar no celular", true, None::<&str>)?;

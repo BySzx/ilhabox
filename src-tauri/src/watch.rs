@@ -49,7 +49,10 @@ unsafe extern "system" fn session_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
         WM_WTSSESSION_CHANGE => {
             match wp.0 {
                 WTS_SESSION_LOCK => LOCKED.store(true, Ordering::SeqCst),
-                WTS_SESSION_UNLOCK => LOCKED.store(false, Ordering::SeqCst),
+                WTS_SESSION_UNLOCK => {
+                    LOCKED.store(false, Ordering::SeqCst);
+                    crate::clima::refresh();
+                }
                 _ => {}
             }
             LRESULT(0)
@@ -64,7 +67,10 @@ unsafe extern "system" fn session_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
             match wp.0 {
                 PBT_APMSUSPEND => LOCKED.store(true, Ordering::SeqCst),
                 // Waking up without a password shows no lock screen, so no unlock event: ask the desktop.
-                PBT_APMRESUMESUSPEND | PBT_APMRESUMEAUTOMATIC => LOCKED.store(locked_poll(), Ordering::SeqCst),
+                PBT_APMRESUMESUSPEND | PBT_APMRESUMEAUTOMATIC => {
+                    LOCKED.store(locked_poll(), Ordering::SeqCst);
+                    crate::clima::refresh();
+                }
                 _ => {}
             }
             LRESULT(1)
@@ -159,7 +165,7 @@ pub fn foreground_subject() -> Option<String> {
     page_texts(&ua, unsafe { GetForegroundWindow() }).as_deref().and_then(ticket_subject)
 }
 
-fn automation() -> Option<IUIAutomation> {
+pub fn automation() -> Option<IUIAutomation> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED).ok();
         CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()
