@@ -1,8 +1,9 @@
 import { createMemo, createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
-import { cmd, on } from "./api";
+import { cmd, on, phone } from "./api";
 import { dominant, hashHue, hsl, QUIET, type RGB } from "./color";
 import { parseLrc, type Line } from "./lrc";
+import { lyricsHere } from "./lyricsHere";
 
 // ------------------------------------------------------------------ types (mirror the Rust side)
 
@@ -65,7 +66,13 @@ async function loadLyrics(): Promise<void> {
     else setLyricsNote("Essa música não tem letra no lrclib.net");
   } catch (e) {
     if (!same()) return;
-    setLyricsNote(e instanceof Error ? e.message : "Não consegui buscar a letra");
+    // The PC's network blocks the lyrics site: the phone may reach it through its own connection.
+    const here = phone ? await lyricsHere(media.artist, media.title, Math.round(media.durationMs / 1000)).catch(() => null) : null;
+    if (!same()) return;
+    if (here?.synced) return void setLyrics(parseLrc(here.synced));
+    if (here?.plain) return void setLyrics(here.plain.split(/\r?\n/).map((text) => ({ t: -1, text })));
+    if (here) return void setLyricsNote("Essa música não tem letra no lrclib.net");
+    setLyricsNote(`${e instanceof Error ? e.message : "Não consegui buscar a letra"}${phone ? "; pelo celular também não deu" : ""}`);
     lyricKey = "";
     window.setTimeout(() => void loadLyrics(), 30_000);
   }

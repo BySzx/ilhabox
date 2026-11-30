@@ -122,8 +122,13 @@ pub fn mouse_diag() -> Result<String, String> {
     add("acessibilidade", acc.lines().filter(|l| l.contains("ilhabox") || l.contains("Bound services") || l.contains("Enabled services") || l.contains("Crashed")).take(12).collect::<Vec<_>>().join("\n"));
     add("app rodando (pid)", shell(&exe, &serial, &["pidof", "com.ilhabox"]).unwrap_or_else(|e| e));
     add("túneis", adb(&exe, &["-s", &serial, "reverse", "--list"]).unwrap_or_else(|e| e));
-    let log = adb(&exe, &["-s", &serial, "logcat", "-d", "-t", "400", "-v", "time", "IlhaBoxMouse:V", "AndroidRuntime:E", "*:S"]).unwrap_or_else(|e| e);
-    add("registro", log.lines().rev().take(25).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n"));
+    let tail = |t: String, n: usize| t.lines().filter(|l| !l.starts_with("---------")).collect::<Vec<_>>().iter().rev().take(n).rev().copied().collect::<Vec<_>>().join("\n");
+    let log = adb(&exe, &["-s", &serial, "logcat", "-d", "-v", "time", "-s", "IlhaBoxMouse"]).unwrap_or_else(|e| e);
+    add("registro do serviço", tail(log, 20));
+    let crash = adb(&exe, &["-s", &serial, "logcat", "-d", "-b", "crash", "-v", "time"]).unwrap_or_else(|e| e);
+    let ours: Vec<&str> = crash.lines().collect();
+    let start = ours.iter().rposition(|l| l.contains("com.ilhabox")).map(|i| i.saturating_sub(4)).unwrap_or(ours.len());
+    add("último travamento do app", ours[start..].iter().take(30).copied().collect::<Vec<_>>().join("\n"));
     Ok(out)
 }
 
@@ -165,7 +170,12 @@ fn enable_mouse(exe: &Path, serial: &str) -> Result<(), String> {
             return Ok(());
         }
     }
-    Err("ativei, mas o Android não iniciou o serviço; desligue e ligue em Configurações › Acessibilidade › IlhaBox · mouse do PC".into())
+    let crashed = shell(exe, serial, &["dumpsys", "accessibility"]).unwrap_or_default().lines().any(|l| l.contains("Crashed services") && l.contains("com.ilhabox"));
+    Err(if crashed {
+        "o Android marcou o serviço como travado; desligue e ligue em Configurações › Acessibilidade › IlhaBox · mouse do PC".into()
+    } else {
+        "ativei, mas o Android não iniciou o serviço; desligue e ligue em Configurações › Acessibilidade › IlhaBox · mouse do PC".into()
+    })
 }
 
 fn shell(exe: &Path, serial: &str, cmd: &[&str]) -> Result<String, String> {

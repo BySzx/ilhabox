@@ -98,12 +98,18 @@ public class Mouse extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent e) {
-        if (e.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || e.getPackageName() == null) return;
+        if (e == null || e.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || e.getPackageName() == null) return;
         String pkg = e.getPackageName().toString();
         // The keyboard and the status bar come and go over the app; they don't change who is in front.
         if (pkg.equals("com.android.systemui") || pkg.contains("inputmethod") || pkg.contains("keyboard")) return;
         front = pkg;
-        ui.post(this::checkFront);
+        ui.post(() -> {
+            try {
+                checkFront();
+            } catch (Throwable t) {
+                Log.e(TAG, "checkFront falhou", t);
+            }
+        });
     }
 
     @Override
@@ -135,7 +141,13 @@ public class Mouse extends AccessibilityService {
                     while (running && (line = in.readLine()) != null) {
                         if (!line.startsWith("data: ")) continue;
                         JSONObject ev = new JSONObject(line.substring(6));
-                        ui.post(() -> handle(ev));
+                        ui.post(() -> {
+                            try {
+                                handle(ev);
+                            } catch (Throwable t) {
+                                Log.e(TAG, "evento " + ev.optString("t") + " falhou", t);
+                            }
+                        });
                     }
                 }
             } catch (Exception e) {
