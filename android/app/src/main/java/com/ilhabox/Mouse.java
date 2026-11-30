@@ -46,6 +46,8 @@ public class Mouse extends AccessibilityService {
     private float x, y, downX, downY;
     private long downAt;
     private boolean pressed, moved, ours = true, shown;
+    /** Package of the app in front, from window changes (the active window can't always be read). */
+    private String front = "";
     private float wheel;
     private final Runnable flushWheel = this::flushWheel;
 
@@ -83,7 +85,12 @@ public class Mouse extends AccessibilityService {
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent e) {
-        if (e.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) ui.post(this::checkFront);
+        if (e.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || e.getPackageName() == null) return;
+        String pkg = e.getPackageName().toString();
+        // The keyboard and the status bar come and go over the app; they don't change who is in front.
+        if (pkg.equals("com.android.systemui") || pkg.contains("inputmethod") || pkg.contains("keyboard")) return;
+        front = pkg;
+        ui.post(this::checkFront);
     }
 
     @Override
@@ -101,7 +108,7 @@ public class Mouse extends AccessibilityService {
             String k = getSharedPreferences("ilhabox", MODE_PRIVATE).getString("k", "");
             HttpURLConnection c = null;
             try {
-                c = (HttpURLConnection) new URL("http://127.0.0.1:8778/ponteiro?k=" + k).openConnection();
+                c = (HttpURLConnection) new URL("http://127.0.0.1:8778/ponteiro?de=mouse&k=" + k).openConnection();
                 c.setConnectTimeout(3000);
                 c.setReadTimeout(40000);
                 if (c.getResponseCode() == 200) {
@@ -131,7 +138,8 @@ public class Mouse extends AccessibilityService {
     private void checkFront() {
         AccessibilityNodeInfo root = getRootInActiveWindow();
         CharSequence pkg = root == null ? null : root.getPackageName();
-        ours = pkg == null || getPackageName().contentEquals(pkg);
+        String now = pkg != null ? pkg.toString() : front;
+        ours = now.isEmpty() || now.equals(getPackageName());
         show(shown && !ours);
     }
 

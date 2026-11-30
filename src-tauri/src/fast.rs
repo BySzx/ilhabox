@@ -2,7 +2,9 @@
 //! algorithm on, which holds small writes until the previous one is acknowledged: tens of ms per
 //! pointer move through the adb tunnel. Here every socket is TCP_NODELAY and every event is flushed.
 
-use crate::diag;
+use crate::{bus, diag};
+use serde_json::json;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use parking_lot::Mutex;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
@@ -12,6 +14,18 @@ use std::time::Duration;
 
 pub const PORT: u16 = 8778;
 static SUBS: Mutex<Vec<SyncSender<String>>> = Mutex::new(Vec::new());
+/// Open streams of the phone's accessibility service (the mouse in the other apps).
+static SERVICE: AtomicUsize = AtomicUsize::new(0);
+
+struct ServiceGuard;
+
+impl Drop for ServiceGuard {
+    fn drop(&mut self) {
+        if SERVICE.fetch_sub(1, Ordering::SeqCst) == 1 {
+            bus::keep("mouse-servico", json!({ "conectado": false }));
+        }
+    }
+}
 
 /// Sends one event to every open pointer stream.
 pub fn send(json: &str) {
@@ -31,12 +45,20 @@ fn serve(stream: TcpStream, key: &str) -> std::io::Result<()> {
         line.clear();
     }
     let mut w = stream;
-    let ok = first.split_whitespace().nth(1).and_then(|p| p.split_once("?k=")).is_some_and(|(path, k)| path == "/ponteiro" && k == key);
+    let target = first.split_whitespace().nth(1).unwrap_or("");
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let param = |name: &str| query.split('&').find_map(|kv| kv.strip_prefix(name)?.strip_prefix('='));
+    let ok = path == "/ponteiro" && param("k") == Some(key);
     if !ok {
         return w.write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n");
     }
     w.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nConnection: keep-alive\r\n\r\nretry: 1000\n\n")?;
     w.flush()?;
+    let _guard = (param("de") == Some("mouse")).then(|| {
+        SERVICE.fetch_add(1, Ordering::SeqCst);
+        bus::keep("mouse-servico", json!({ "conectado": true }));
+        ServiceGuard
+    });
     let (tx, rx) = sync_channel(256);
     SUBS.lock().push(tx);
     loop {

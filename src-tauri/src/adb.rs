@@ -42,6 +42,8 @@ pub struct Phone {
     pub easypacs: Vec<String>,
     pub app_versao: u32,
     pub erro: String,
+    /// The accessibility service (mouse in the other apps): "ligado" or what went wrong.
+    pub mouse: String,
 }
 
 fn publish(p: &Phone) {
@@ -116,14 +118,21 @@ fn enable_mouse(exe: &Path, serial: &str) -> Result<(), String> {
     let now = shell(exe, serial, &["settings", "get", "secure", "enabled_accessibility_services"])?;
     let now = now.trim();
     let list: Vec<&str> = now.split(':').filter(|s| !s.is_empty() && *s != "null").collect();
-    if list.iter().any(|s| *s == SERVICE || *s == "com.ilhabox/.Mouse") {
-        return Ok(());
+    if !list.iter().any(|s| *s == SERVICE || *s == "com.ilhabox/.Mouse") {
+        let value = list.into_iter().chain([SERVICE]).collect::<Vec<_>>().join(":");
+        let out = shell(exe, serial, &["settings", "put", "secure", "enabled_accessibility_services", &value])?;
+        if out.to_lowercase().contains("denial") || out.to_lowercase().contains("security") {
+            return Err(format!("o Android não deixou o PC ligar ({}); ligue à mão em Configurações › Acessibilidade › IlhaBox · mouse do PC", out.trim()));
+        }
+        shell(exe, serial, &["settings", "put", "secure", "accessibility_enabled", "1"])?;
+        thread::sleep(Duration::from_millis(800));
     }
-    let value = list.into_iter().chain([SERVICE]).collect::<Vec<_>>().join(":");
-    shell(exe, serial, &["settings", "put", "secure", "enabled_accessibility_services", &value])?;
-    shell(exe, serial, &["settings", "put", "secure", "accessibility_enabled", "1"])?;
-    diag::log("mouse nos outros apps ligado no celular");
-    Ok(())
+    let state = shell(exe, serial, &["dumpsys", "accessibility"]).unwrap_or_default();
+    if state.contains("com.ilhabox/.Mouse") || state.contains("com.ilhabox/com.ilhabox.Mouse") {
+        Ok(())
+    } else {
+        Err("configurei, mas o Android não ativou; ligue à mão em Configurações › Acessibilidade › IlhaBox · mouse do PC".into())
+    }
 }
 
 fn shell(exe: &Path, serial: &str, cmd: &[&str]) -> Result<String, String> {
@@ -230,9 +239,13 @@ fn setup(app: &AppHandle, exe: &Path, serial: &str, model: &str, key: &str) -> P
     if let Err(e) = give_key(exe, serial, key) {
         diag::log(&format!("chave nao entregue: {e}"));
     }
-    if let Err(e) = enable_mouse(exe, serial) {
-        diag::log(&format!("mouse nos outros apps nao ligou: {e}"));
-    }
+    p.mouse = match enable_mouse(exe, serial) {
+        Ok(()) => "ligado".into(),
+        Err(e) => {
+            diag::log(&format!("mouse nos outros apps nao ligou: {e}"));
+            e
+        }
+    };
     p.easypacs = find_easypacs(exe, serial);
     if config::get().abrir_ao_conectar {
         let fresh = if pc_updated(app) { shell(exe, serial, &["am", "start", "-S", "-n", ACTIVITY]) } else { open_app(exe, serial) };

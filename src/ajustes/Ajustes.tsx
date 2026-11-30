@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, Check, MapPin, Monitor, Plus, Search, Smartphone, T
 import { createEffect, createSignal, For, on, onMount, Show, type JSX } from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import { cmd, online } from "../lib/api";
-import { clima, config, entryText, phoneState, ponto, update, type Atalho, type Config } from "../lib/state";
+import { clima, config, entryText, mouseService, phoneState, ponto, update, type Atalho, type Config } from "../lib/state";
 
 const STATUS: Record<string, string> = {
   conectado: "Conectado",
@@ -124,6 +124,12 @@ export function Ajustes(): JSX.Element {
             <b>{STATUS[phoneState().status] ?? phoneState().status}</b>
             <Show when={phoneState().modelo}>
               <span class="dim">{phoneState().modelo} · app v{phoneState().appVersao}</span>
+            </Show>
+            <Show when={phoneState().status === "conectado"}>
+              <span class={mouseService() ? "dim" : "err"}>
+                Mouse nos outros apps:{" "}
+                {mouseService() ? "funcionando" : phoneState().mouse === "ligado" ? "ligado, mas o app do celular ainda não conectou" : phoneState().mouse || "verificando…"}
+              </span>
             </Show>
             <Show when={phoneState().erro}>
               <span class="err">{phoneState().erro}</span>

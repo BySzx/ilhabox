@@ -26,7 +26,7 @@ export type Config = {
 };
 export type Action = { label: string; cmd?: string; args?: Record<string, unknown>; go?: string };
 export type Suggestion = { id: string; text: string; detail: string; actions: Action[]; at: number };
-export type Phone = { status: string; serial: string; modelo: string; easypacs: string[]; appVersao: number; erro: string };
+export type Phone = { status: string; serial: string; modelo: string; easypacs: string[]; appVersao: number; erro: string; mouse?: string };
 export type Update = { current: string; version: string | null; progress?: number | null; erro?: string };
 
 // ------------------------------------------------------------------ media + lyrics
@@ -129,6 +129,8 @@ export const [clima, setClima] = createSignal<Clima | null>(null);
 
 export type Ponto = { matricula: string | null; salvo: boolean; erro?: string | null; navegador: string | null; ultimo: { em: number; msg: string } | null };
 export const [ponto, setPonto] = createSignal<Ponto | null>(null);
+/** The phone's accessibility service is connected (the PC mouse works in the other apps). */
+export const [mouseService, setMouseService] = createSignal(false);
 
 export function initState(): void {
   on<Media>("media", (m) => {
@@ -162,6 +164,7 @@ export function initState(): void {
   on<{ locked: boolean }>("pc", (v) => setPcLocked(!!v?.locked));
   on<Clima>("clima", setClima);
   on<Ponto>("ponto", setPonto);
+  on<{ conectado: boolean }>("mouse-servico", (v) => setMouseService(!!v?.conectado));
   setInterval(() => setNow(Date.now()), 250);
 }
 
