@@ -43,119 +43,6 @@ const barras = (): Draw => (ctx, f) => {
   }
 };
 
-const espelho = (): Draw => (ctx, f) => {
-  const full = mirror(f.bands);
-  const n = full.length;
-  const gap = 3;
-  const bw = (f.w - gap * (n - 1)) / n;
-  const mid = f.h / 2;
-  ctx.globalCompositeOperation = "lighter";
-  for (let i = 0; i < n; i++) {
-    const x = i * (bw + gap);
-    const bh = 2 + full[i] * (mid - 8);
-    const shift = (Math.abs(i - n / 2 + 0.5) / (n / 2)) * 90;
-    ctx.fillStyle = C(f, shift, 60, 0.16);
-    ctx.beginPath();
-    ctx.roundRect(x - 2, mid - bh - 5, bw + 4, bh * 2 + 10, bw);
-    ctx.fill();
-    ctx.fillStyle = C(f, shift, 68, 0.95);
-    ctx.beginPath();
-    ctx.roundRect(x, mid - bh, bw, bh * 2, bw / 2);
-    ctx.fill();
-  }
-  ctx.globalCompositeOperation = "source-over";
-  ctx.fillStyle = "rgba(255,255,255,0.25)";
-  ctx.fillRect(0, mid - 0.5, f.w, 1);
-};
-
-const anel = (): Draw => {
-  let rot = 0;
-  return (ctx, f) => {
-    rot += f.dt * 0.00012 + f.bass * 0.006;
-    const cx = f.w / 2;
-    const cy = f.h / 2;
-    const base = Math.min(f.w, f.h) * 0.22;
-    const r = base * (1 + f.bass * 0.14);
-    const full = [...f.bands, ...f.bands.slice().reverse()];
-    const m = full.length;
-    const room = Math.min(f.w, f.h) / 2 - r - 8;
-    ctx.lineCap = "round";
-    ctx.lineWidth = Math.max(2.5, ((2 * Math.PI * r) / m) * 0.55);
-    ctx.globalCompositeOperation = "lighter";
-    for (let k = 0; k < m; k++) {
-      const a = rot + (k / m) * Math.PI * 2;
-      const len = 3 + full[k] * room;
-      const shift = Math.abs((k / m) * 2 - 1) * 110;
-      const c = Math.cos(a);
-      const s = Math.sin(a);
-      ctx.strokeStyle = C(f, shift, 66, 0.95);
-      ctx.beginPath();
-      ctx.moveTo(cx + c * (r + 6), cy + s * (r + 6));
-      ctx.lineTo(cx + c * (r + 6 + len), cy + s * (r + 6 + len));
-      ctx.stroke();
-    }
-    const glow = ctx.createRadialGradient(cx, cy, r * 0.9, cx, cy, r * 1.6);
-    glow.addColorStop(0, C(f, 0, 65, 0.35 + f.bass * 0.4));
-    glow.addColorStop(1, C(f, 0, 65, 0));
-    ctx.fillStyle = glow;
-    ctx.fillRect(cx - r * 1.6, cy - r * 1.6, r * 3.2, r * 3.2);
-    ctx.globalCompositeOperation = "source-over";
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.clip();
-    if (f.img?.complete && f.img.naturalWidth) {
-      ctx.translate(cx, cy);
-      ctx.rotate(rot * 0.4);
-      ctx.drawImage(f.img, -r, -r, r * 2, r * 2);
-    } else {
-      const g = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
-      g.addColorStop(0, C(f, 0, 55));
-      g.addColorStop(1, C(f, 70, 35));
-      ctx.fillStyle = g;
-      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
-    }
-    ctx.restore();
-    ctx.strokeStyle = "rgba(255,255,255,0.6)";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.stroke();
-  };
-};
-
-const ondas = (): Draw => {
-  let phase = 0;
-  return (ctx, f) => {
-    phase += f.dt * 0.0022;
-    const n = f.bands.length;
-    ctx.globalCompositeOperation = "lighter";
-    for (let L = 2; L >= 0; L--) {
-      const pts: [number, number][] = [];
-      for (let i = 0; i < n; i++) {
-        const v = f.bands[i] * (1 - L * 0.18) + 0.035 * Math.sin(phase * (1 + L * 0.4) + i * 0.55 + L * 2);
-        pts.push([(i / (n - 1)) * f.w, f.h - 6 - Math.max(0, v) * (f.h - 24)]);
-      }
-      const g = ctx.createLinearGradient(0, 0, 0, f.h);
-      g.addColorStop(0, C(f, L * 40, 62, 0.6));
-      g.addColorStop(1, C(f, L * 40, 45, 0.02));
-      ctx.beginPath();
-      ctx.moveTo(0, f.h);
-      curve(ctx, pts);
-      ctx.lineTo(f.w, f.h);
-      ctx.closePath();
-      ctx.fillStyle = g;
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(pts[0][0], pts[0][1]);
-      curve(ctx, pts);
-      ctx.strokeStyle = C(f, L * 40, 82, 0.9);
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    }
-    ctx.globalCompositeOperation = "source-over";
-  };
-};
 
 const osciloscopio = (): Draw => {
   const hist: number[][] = [];
@@ -422,43 +309,6 @@ const horizonte = (sky: Sky = {}) => (): Draw => {
   };
 };
 
-const tunel = (): Draw => {
-  let z = 0;
-  let rot = 0;
-  return (ctx, f) => {
-    z = (z + f.dt * 0.0006 * (1 + f.energy * 3)) % 1;
-    rot += f.dt * 0.00025 + (f.beat ? 0.12 : 0);
-    const cx = f.w / 2;
-    const cy = f.h / 2;
-    const maxR = Math.hypot(f.w, f.h) * 0.6;
-    const rings = 16;
-    const n = f.bands.length;
-    ctx.globalCompositeOperation = "lighter";
-    for (let k = 0; k < rings; k++) {
-      const d = (k + z) / rings;
-      const band = f.bands[Math.min(n - 1, Math.floor((1 - d) * n))] ?? 0;
-      const r = maxR * d ** 2.3 * (1 + band * 0.35);
-      if (r < 3) continue;
-      ctx.strokeStyle = C(f, k * 16, 62, Math.min(1, d * 1.4));
-      ctx.lineWidth = 1 + d * 4;
-      ctx.beginPath();
-      for (let s = 0; s <= 6; s++) {
-        const a = rot * (1 + k * 0.04) + (s / 6) * Math.PI * 2;
-        const x = cx + Math.cos(a) * r;
-        const y = cy + Math.sin(a) * r;
-        if (s) ctx.lineTo(x, y);
-        else ctx.moveTo(x, y);
-      }
-      ctx.stroke();
-    }
-    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, 40 + f.bass * 60);
-    g.addColorStop(0, C(f, 0, 80, 0.8));
-    g.addColorStop(1, C(f, 0, 60, 0));
-    ctx.fillStyle = g;
-    ctx.fillRect(cx - 100, cy - 100, 200, 200);
-    ctx.globalCompositeOperation = "source-over";
-  };
-};
 
 const galaxia = (): Draw => {
   const rnd = seeded(42);
@@ -711,38 +561,6 @@ const matrix = (): Draw => {
   };
 };
 
-type B = { x: number; y: number; r: number; vy: number; hue: number; ph: number };
-const bolhas = (): Draw => {
-  const bs: B[] = [];
-  return (ctx, f) => {
-    const k = f.dt / 16.7;
-    const add = (big: boolean) => bs.push({ x: Math.random() * f.w, y: f.h + 20, r: (big ? 14 : 3) + Math.random() * (big ? 22 : 9) * (0.6 + f.bass), vy: 0.5 + Math.random() * 1.4 + f.energy * 2, hue: f.hue - 30 + Math.random() * 90, ph: Math.random() * 6 });
-    if (Math.random() < f.energy * 1.6 * k) add(false);
-    if (f.beat) for (let i = 0; i < 3; i++) add(true);
-    if (bs.length > 140) bs.splice(0, bs.length - 140);
-    ctx.globalCompositeOperation = "lighter";
-    for (let i = bs.length - 1; i >= 0; i--) {
-      const b = bs[i];
-      b.y -= b.vy * k * (1 + f.bass);
-      b.ph += 0.05 * k;
-      b.x += Math.sin(b.ph) * 0.6 * k;
-      if (b.y < -b.r * 2) {
-        bs.splice(i, 1);
-        continue;
-      }
-      ctx.fillStyle = `hsla(${b.hue},${f.sat}%,60%,0.12)`;
-      ctx.strokeStyle = `hsla(${b.hue},${f.sat}%,72%,0.75)`;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = "rgba(255,255,255,0.7)";
-      ctx.fillRect(b.x - b.r * 0.45, b.y - b.r * 0.5, Math.max(1.5, b.r * 0.18), Math.max(1.5, b.r * 0.18));
-    }
-    ctx.globalCompositeOperation = "source-over";
-  };
-};
 
 export const STYLES: { id: string; nome: string; make: () => Draw }[] = [
   { id: "horizonte", nome: "Horizonte", make: horizonte() },
@@ -750,17 +568,12 @@ export const STYLES: { id: string; nome: string; make: () => Draw }[] = [
   { id: "noite", nome: "Noite", make: horizonte({ hue: 215, stars: true, moon: true }) },
   { id: "cidade", nome: "Cidade", make: horizonte({ hue: 300, stars: true, city: true }) },
   { id: "cidade-capa", nome: "Cidade (capa)", make: horizonte({ city: true }) },
-  { id: "anel", nome: "Anel", make: anel },
   { id: "vinil", nome: "Vinil", make: vinil },
-  { id: "tunel", nome: "Túnel", make: tunel },
   { id: "dobra", nome: "Dobra", make: dobra },
   { id: "galaxia", nome: "Galáxia", make: galaxia },
   { id: "pulsar", nome: "Pulsar", make: pulsar },
   { id: "aurora", nome: "Aurora", make: aurora },
   { id: "particulas", nome: "Partículas", make: particulas },
-  { id: "bolhas", nome: "Bolhas", make: bolhas },
-  { id: "ondas", nome: "Ondas", make: ondas },
-  { id: "espelho", nome: "Espelho", make: espelho },
   { id: "osciloscopio", nome: "Osciloscópio", make: osciloscopio },
   { id: "matrix", nome: "Matrix", make: matrix },
   { id: "cascata", nome: "Cascata", make: cascata },
