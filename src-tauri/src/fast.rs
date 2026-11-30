@@ -17,6 +17,11 @@ static SUBS: Mutex<Vec<SyncSender<String>>> = Mutex::new(Vec::new());
 /// Open streams of the phone's accessibility service (the mouse in the other apps).
 static SERVICE: AtomicUsize = AtomicUsize::new(0);
 
+/// The phone's mouse service has its stream open right now.
+pub fn service_on() -> bool {
+    SERVICE.load(Ordering::SeqCst) > 0
+}
+
 struct ServiceGuard;
 
 impl Drop for ServiceGuard {

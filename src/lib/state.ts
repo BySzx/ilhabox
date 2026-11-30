@@ -63,7 +63,7 @@ async function loadLyrics(): Promise<void> {
     if (!same()) return;
     if (r.synced) setLyrics(parseLrc(r.synced));
     else if (r.plain) setLyrics(r.plain.split(/\r?\n/).map((text) => ({ t: -1, text })));
-    else setLyricsNote("Essa música não tem letra no lrclib.net");
+    else setLyricsNote("Nenhum site de letras tem essa música");
   } catch (e) {
     if (!same()) return;
     // The PC's network blocks the lyrics site: the phone may reach it through its own connection.
@@ -71,7 +71,7 @@ async function loadLyrics(): Promise<void> {
     if (!same()) return;
     if (here?.synced) return void setLyrics(parseLrc(here.synced));
     if (here?.plain) return void setLyrics(here.plain.split(/\r?\n/).map((text) => ({ t: -1, text })));
-    if (here) return void setLyricsNote("Essa música não tem letra no lrclib.net");
+    if (here) return void setLyricsNote("Nenhum site de letras tem essa música");
     setLyricsNote(`${e instanceof Error ? e.message : "Não consegui buscar a letra"}${phone ? "; pelo celular também não deu" : ""}`);
     lyricKey = "";
     window.setTimeout(() => void loadLyrics(), 30_000);

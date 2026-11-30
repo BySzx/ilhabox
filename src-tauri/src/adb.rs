@@ -3,7 +3,7 @@
 //! the front. It never restarts the adb server: Android Studio shares it, and a restart would cut a
 //! debug session of the EasyPac app.
 
-use crate::{bus, config, diag, pc, server::PORT};
+use crate::{fast, bus, config, diag, pc, server::PORT};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -145,33 +145,27 @@ fn enable_mouse(exe: &Path, serial: &str) -> Result<(), String> {
         }
         Ok(())
     };
-    // "Bound" = the Android actually started it (enabled alone can mean it crashed or was never bound).
-    let bound = || {
-        let d = shell(exe, serial, &["dumpsys", "accessibility"]).unwrap_or_default();
-        d.lines().any(|l| l.contains("Bound services") && (l.contains("IlhaBox") || l.contains("com.ilhabox")))
-    };
+    // Running = its stream to the PC is open (the dumpsys "Bound" list is cut short on some phones).
+    let running = |secs: u64| (0..secs * 2).any(|_| fast::service_on() || { thread::sleep(Duration::from_millis(500)); fast::service_on() });
+    let crashed = || shell(exe, serial, &["dumpsys", "accessibility"]).unwrap_or_default().lines().any(|l| l.contains("Crashed services") && l.contains("com.ilhabox"));
     let now = shell(exe, serial, &["settings", "get", "secure", "enabled_accessibility_services"])?;
     let others: Vec<&str> = now.trim().split(':').filter(|s| !s.is_empty() && *s != "null" && !s.starts_with("com.ilhabox/")).collect();
     let ours_on = now.contains("com.ilhabox/");
-    if ours_on && bound() {
+    if ours_on && !crashed() && running(6) {
         return Ok(());
     }
-    // Off, or on but not running (an app update can leave it like that): switch it off and on again.
+    // Off, or on but not running: switch it off and on again.
     if ours_on {
         put(&others)?;
         thread::sleep(Duration::from_millis(600));
     }
     put(&others.iter().copied().chain([SERVICE]).collect::<Vec<_>>())?;
     shell(exe, serial, &["settings", "put", "secure", "accessibility_enabled", "1"])?;
-    for _ in 0..6 {
-        thread::sleep(Duration::from_millis(500));
-        if bound() {
-            diag::log("mouse nos outros apps ligado no celular");
-            return Ok(());
-        }
+    if running(8) {
+        diag::log("mouse nos outros apps ligado no celular");
+        return Ok(());
     }
-    let crashed = shell(exe, serial, &["dumpsys", "accessibility"]).unwrap_or_default().lines().any(|l| l.contains("Crashed services") && l.contains("com.ilhabox"));
-    Err(if crashed {
+    Err(if crashed() {
         "o Android marcou o serviço como travado; desligue e ligue em Configurações › Acessibilidade › IlhaBox · mouse do PC".into()
     } else {
         "ativei, mas o Android não iniciou o serviço; desligue e ligue em Configurações › Acessibilidade › IlhaBox · mouse do PC".into()
