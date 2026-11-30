@@ -96,16 +96,17 @@ function reloadIfUpdated(versao: string | undefined): void {
  * The PC mouse comes on its own low-latency stream (port 8778, no Nagle delay on the PC side),
  * separate from the state feed.
  */
-const vizFns = new Set<(b: number[]) => void>();
+export type VizFrame = { b: number[]; w?: number[] };
+const vizFns = new Set<(v: VizFrame) => void>();
 /** Sound bands from the PC visualizer (they come on the pointer stream while asked for). */
-export function onViz(fn: (b: number[]) => void): () => void {
+export function onViz(fn: (v: VizFrame) => void): () => void {
   vizFns.add(fn);
   return () => vizFns.delete(fn);
 }
 
 export function onPointer(fn: (v: unknown) => void): void {
   if (demo) {
-    on("viz", (b) => vizFns.forEach((f) => f(b as number[])));
+    on("viz", (v) => vizFns.forEach((f) => f(v as VizFrame)));
     return on("ponteiro", fn);
   }
   const open = () => {
@@ -113,8 +114,8 @@ export function onPointer(fn: (v: unknown) => void): void {
     const host = location.port === "8777" ? location.hostname : "127.0.0.1";
     const es = new EventSource(`http://${host}:8778/ponteiro?k=${encodeURIComponent(key)}`);
     es.onmessage = (e: MessageEvent<string>) => {
-      const v = JSON.parse(e.data) as { t?: string; b?: number[] };
-      if (v?.t === "viz") vizFns.forEach((f) => f(v.b ?? []));
+      const v = JSON.parse(e.data) as { t?: string; b?: number[]; w?: number[] };
+      if (v?.t === "viz") vizFns.forEach((f) => f({ b: v.b ?? [], w: v.w }));
       else fn(v);
     };
   };

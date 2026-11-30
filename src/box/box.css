@@ -263,7 +263,11 @@ input[type="time"] { font-family: var(--mono); }
 .side-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 12px; }
 .lyrics-why { display: block; margin: 10px auto 0; max-width: 92%; font-size: 11px; line-height: 1.45; color: rgba(255, 255, 255, 0.45); }
 .viz { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 8px 6px 4px; }
+.viz { position: relative; }
 .viz canvas { flex: 1; width: 100%; min-height: 0; }
+.viz-chip { position: absolute; left: 50%; bottom: 10px; transform: translate(-50%, 8px); display: flex; align-items: baseline; gap: 8px; padding: 6px 14px; border-radius: 99px; background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(10px); opacity: 0; transition: opacity 0.3s, transform 0.4s var(--jelly); pointer-events: none; white-space: nowrap; }
+.viz-chip.on { opacity: 1; transform: translate(-50%, 0); }
+.viz-chip span { font-size: 11px; color: var(--dim); }
 .viz-err { font-size: 11px; text-align: center; padding-top: 6px; }
 .mixer { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 2px 4px 8px; }
 .mix-row { display: grid; grid-template-columns: 40px 96px 1fr 30px; align-items: center; gap: 10px; padding: 7px 10px 7px 7px; border-radius: 16px; background: rgba(255, 255, 255, 0.07); }

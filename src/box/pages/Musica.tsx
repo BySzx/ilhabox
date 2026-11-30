@@ -1,10 +1,10 @@
 import { ChevronLeft, ChevronRight, Music2, Pause, Play, SkipBack, SkipForward, Volume2, VolumeX } from "lucide-solid";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { cmd, onViz } from "../../lib/api";
-import { rgba } from "../../lib/color";
 import { lineAt } from "../../lib/lrc";
 import { art, artColor, control, lyrics, lyricsDetail, lyricsNote, media, position, setMedia, sys } from "../../lib/state";
 import { feedback } from "../ui";
+import { hueOf, STYLES } from "../viz";
 
 const mmss = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -64,13 +64,51 @@ function Letra(): JSX.Element {
   );
 }
 
+const savedStyle = () => {
+  try {
+    return Math.max(0, STYLES.findIndex((x) => x.id === localStorage.getItem("viz-estilo")));
+  } catch {
+    return 0;
+  }
+};
+
 function Visualizador(): JSX.Element {
   let canvas!: HTMLCanvasElement;
   const [erro, setErro] = createSignal("");
+  const [style, setStyle] = createSignal(savedStyle());
+  const [chip, setChip] = createSignal(true);
+  let chipTimer = window.setTimeout(() => setChip(false), 2200);
+  let draw = STYLES[style()].make();
   let target: number[] = [];
-  let shown: number[] = [];
-  let peaks: number[] = [];
+  let wave: number[] = [];
+  const shown: number[] = [];
+  const peaks: number[] = [];
   let last = 0;
+  let avgBass = 0.3;
+  let lastBeat = 0;
+  let img: HTMLImageElement | null = null;
+
+  createEffect(() => {
+    const src = art();
+    if (!src) return void (img = null);
+    const i = new Image();
+    i.src = src;
+    img = i;
+  });
+
+  const next = () => {
+    const i = (style() + 1) % STYLES.length;
+    setStyle(i);
+    draw = STYLES[i].make();
+    try {
+      localStorage.setItem("viz-estilo", STYLES[i].id);
+    } catch {
+      /* ignore */
+    }
+    setChip(true);
+    window.clearTimeout(chipTimer);
+    chipTimer = window.setTimeout(() => setChip(false), 2200);
+  };
 
   const ask = () =>
     void cmd<{ erro?: string }>("visualizador")
@@ -80,18 +118,22 @@ function Visualizador(): JSX.Element {
   onMount(() => {
     ask();
     const keep = window.setInterval(ask, 3000);
-    const off = onViz((b) => {
-      target = b;
+    const off = onViz((v) => {
+      target = v.b;
+      wave = v.w ?? [];
       last = performance.now();
     });
     let frame = 0;
-    const draw = () => {
-      frame = requestAnimationFrame(draw);
+    let prev = performance.now();
+    const tick = (now: number) => {
+      frame = requestAnimationFrame(tick);
+      const dt = Math.min(100, now - prev);
+      prev = now;
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
       if (!w || !h) return;
       const dpr = window.devicePixelRatio || 1;
-      if (canvas.width !== Math.round(w * dpr)) {
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
         canvas.width = Math.round(w * dpr);
         canvas.height = Math.round(h * dpr);
       }
@@ -99,7 +141,7 @@ function Visualizador(): JSX.Element {
       if (!ctx) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
-      const stale = performance.now() - last > 400;
+      const stale = now - last > 400;
       const n = target.length || 28;
       for (let i = 0; i < n; i++) {
         const want = stale ? 0 : (target[i] ?? 0);
@@ -108,34 +150,32 @@ function Visualizador(): JSX.Element {
         peaks[i] = Math.max(shown[i], (peaks[i] ?? 0) - 0.008);
       }
       shown.length = peaks.length = n;
-      const gap = 5;
-      const bw = (w - gap * (n - 1)) / n;
-      const c = artColor();
-      const grad = ctx.createLinearGradient(0, h, 0, 0);
-      grad.addColorStop(0, rgba(c, 0.95));
-      grad.addColorStop(1, "rgba(255,255,255,0.95)");
-      for (let i = 0; i < n; i++) {
-        const x = i * (bw + gap);
-        const bh = Math.max(4, shown[i] * (h - 14));
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.roundRect(x, h - bh, bw, bh, Math.min(6, bw / 2));
-        ctx.fill();
-        ctx.fillStyle = "rgba(255,255,255,0.85)";
-        ctx.fillRect(x, h - Math.max(4, peaks[i] * (h - 14)) - 7, bw, 3);
-      }
+      const bass = shown.slice(0, 5).reduce((a, v) => a + v, 0) / 5;
+      const energy = shown.reduce((a, v) => a + v, 0) / n;
+      avgBass = avgBass * 0.96 + bass * 0.04;
+      const beat = bass > avgBass * 1.18 && bass > 0.35 && now - lastBeat > 220;
+      if (beat) lastBeat = now;
+      const { hue, sat } = hueOf(artColor());
+      draw(ctx, { w, h, bands: shown, peaks, wave: stale ? [] : wave, bass, energy, beat, dt, hue, sat, img });
     };
-    frame = requestAnimationFrame(draw);
+    frame = requestAnimationFrame(tick);
     onCleanup(() => {
       cancelAnimationFrame(frame);
       window.clearInterval(keep);
+      window.clearTimeout(chipTimer);
       off();
     });
   });
 
   return (
-    <div class="viz">
+    <div class="viz" onClick={next}>
       <canvas ref={canvas} />
+      <div class="viz-chip" classList={{ on: chip() }}>
+        <b>{STYLES[style()].nome}</b>
+        <span>
+          {style() + 1}/{STYLES.length} · toque para trocar
+        </span>
+      </div>
       <Show when={erro()}>
         <small class="viz-err dim">Não consegui ouvir o som do PC: {erro()}</small>
       </Show>

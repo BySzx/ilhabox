@@ -178,7 +178,15 @@ export function demoCmd(name: string, args: Record<string, unknown>): unknown {
     if (name === "mixer_set") mixer = mixer.map((m) => (m.nome === args.nome ? { ...m, ...(args.volume != null ? { volume: Number(args.volume) } : {}), ...(args.mudo != null ? { mudo: Boolean(args.mudo) } : {}) } : m));
     return mixer.map((m) => ({ ...m, nivel: m.mudo ? 0 : Math.round(Math.random() * m.volume * 0.8) }));
   } else if (name === "visualizador") {
-    if (!vizTimer) vizTimer = window.setInterval(() => fire("viz", Array.from({ length: 28 }, (_, i) => Math.max(0, Math.min(1, 0.75 - i * 0.018 + Math.sin(Date.now() / 180 + i * 0.7) * 0.18 + Math.random() * 0.12)))), 33);
+    if (!vizTimer)
+      vizTimer = window.setInterval(() => {
+        const t = Date.now();
+        const kick = Math.max(0, Math.sin(t / 140)) ** 6;
+        fire("viz", {
+          b: Array.from({ length: 28 }, (_, i) => Math.max(0, Math.min(1, 0.72 - i * 0.017 + (i < 6 ? kick * 0.3 : 0) + Math.sin(t / 180 + i * 0.7) * 0.16 + Math.random() * 0.1))),
+          w: Array.from({ length: 128 }, (_, i) => 0.3 * Math.sin(i / 6 + t / 90) + 0.15 * Math.sin(i / 2.3) + 0.05 * (Math.random() - 0.5)),
+        });
+      }, 33);
     return {};
   } else if (name === "lyrics") {
     if (new URLSearchParams(location.search).has("semletra")) return { sem: "lrclib: sem conexão (a rede pode estar bloqueando) · NetEase: não tem · Kugou: não tem · lyrics.ovh: respondeu 503" };

@@ -199,6 +199,15 @@ fn bands(samples: &[f32], rate: f32) -> Vec<f32> {
         .collect()
 }
 
+/// The last ~20 ms of sound as 128 points, starting where the wave rises through zero so the
+/// oscilloscope holds still instead of jittering sideways.
+fn waveform(s: &[f32]) -> Vec<f32> {
+    const SPAN: usize = 1024;
+    let from = s.len() - SPAN - 512;
+    let start = (from..from + 511).find(|&i| s[i] <= 0.0 && s[i + 1] > 0.0).unwrap_or(from);
+    (0..128).map(|k| (s[start + k * SPAN / 128] * 1000.0).round() / 1000.0).collect()
+}
+
 fn capture() -> windows::core::Result<()> {
     unsafe {
         let client: IAudioClient = speakers()?.Activate(CLSCTX_ALL, None)?;
@@ -243,7 +252,7 @@ fn capture() -> windows::core::Result<()> {
             }
             let ordered: Vec<f32> = ring[pos..].iter().chain(&ring[..pos]).map(|v| if got { *v } else { 0.0 }).collect();
             let b: Vec<f32> = bands(&ordered, rate).into_iter().map(|v| (v * 100.0).round() / 100.0).collect();
-            fast::send_panel(&json!({ "t": "viz", "b": b }).to_string());
+            fast::send_panel(&json!({ "t": "viz", "b": b, "w": waveform(&ordered) }).to_string());
         }
         let _ = client.Stop();
     }
