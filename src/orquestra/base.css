@@ -1,0 +1,32 @@
+:root {
+  --sans: "Inter Variable", "Segoe UI Variable Text", system-ui, sans-serif;
+  --mono: "JetBrains Mono Variable", "Cascadia Mono", ui-monospace, monospace;
+  --dim: rgba(255, 255, 255, 0.56);
+  --faint: rgba(255, 255, 255, 0.14);
+  --jelly: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --soft: cubic-bezier(0.2, 0.9, 0.3, 1.1);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body, #root { width: 100%; height: 100%; }
+body { font-family: var(--sans); color: #ececf0; -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; border: 0; cursor: pointer; }
+input, textarea, select { font: inherit; color: inherit; }
+@keyframes blink { 0%, 92%, 100% { transform: scaleY(1); } 94.5% { transform: scaleY(0.08); } }
+/* ------------------------------------------------------------ clawd */
+.clawd { display: block; flex: none; overflow: visible; }
+.clawd.glow { filter: drop-shadow(0 0 10px rgba(217, 119, 87, 0.55)); }
+.clawd-eyes, .clawd-body { transform-box: view-box; will-change: transform; }
+.clawd-eye { transform-box: fill-box; transform-origin: center; animation: blink 5.4s infinite; }
+.clawd-look .clawd-eyes, .clawd-idle .clawd-eyes { animation: clawdLook 9s infinite ease-in-out; }
+.clawd-busy .clawd-eyes { animation: clawdBusy 1.5s infinite ease-in-out; }
+.clawd-happy .clawd-body { animation: clawdBob 1.2s infinite ease-in-out; }
+.clawd-sleep .clawd-eye { animation: none; transform: scaleY(0.3); }
+@keyframes clawdLook {
+  0%, 30% { transform: translateX(0); }
+  36%, 52% { transform: translateX(-1px); }
+  58%, 78% { transform: translateX(0); }
+  84%, 94% { transform: translateX(1px); }
+}
+@keyframes clawdBusy { 0%, 100% { transform: translateX(-1px); } 50% { transform: translateX(1px); } }
+@keyframes clawdBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-0.8px); } }

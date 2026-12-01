@@ -165,6 +165,13 @@ export const [sys, setSys] = createSignal<Sys | null>(null);
 /** Last minute of readings, for the little graphs (oldest first). */
 export const [hist, setHist] = createSignal<{ cpu: number[]; gpu: number[]; ram: number[]; rede: number[] }>({ cpu: [], gpu: [], ram: [], rede: [] });
 export const [phoneBattery, setPhoneBattery] = createSignal<{ nivel: number | null; carregando: boolean; temp: number | null } | null>(null);
+export type Agente = { sessao: string; cartao: string; nome: string; projeto: string; fase: "trabalhando" | "esperando" | "pronto"; desde: number; detalhe: string; inicio_tarefa: number };
+export type Agentes = { lista: Agente[]; hooks: boolean; orquestra: boolean };
+export type AgenteAviso = { tipo: "esperando" | "terminou"; quem: string; texto: string; sessao: string; cartao: string; ts: number };
+export const [agentes, setAgentes] = createSignal<Agentes>({ lista: [], hooks: true, orquestra: false });
+export const [agenteAviso, setAgenteAviso] = createSignal<AgenteAviso | null>(null);
+let avisoT = 0;
+export const agentName = (a: { nome: string; projeto: string }) => a.nome || (a.projeto ? `Claude · ${a.projeto}` : "Claude");
 export const [openTicket, setOpenTicket] = createSignal<{ numero: string; assunto: string; em: number } | null>(null);
 
 const keep60 = (l: number[], v: number) => [...l.slice(-59), v];
@@ -218,6 +225,13 @@ export function initState(): void {
   on<{ nivel: number | null; carregando: boolean; temp: number | null }>("celular-bateria", setPhoneBattery);
   on<{ numero: string; assunto: string; em: number }>("ticket-aberto", setOpenTicket);
   on<Ponto>("ponto", setPonto);
+  on<Agentes>("agentes", setAgentes);
+  on<AgenteAviso>("agente-aviso", (a) => {
+    setAgenteAviso(a);
+    phone?.vibrate(a.tipo === "esperando" ? 220 : 90);
+    window.clearTimeout(avisoT);
+    avisoT = window.setTimeout(() => setAgenteAviso(null), a.tipo === "esperando" ? 20_000 : 8000);
+  });
   on<{ conectado: boolean }>("mouse-servico", (v) => setMouseService(!!v?.conectado));
   setInterval(() => setNow(Date.now()), 250);
 }

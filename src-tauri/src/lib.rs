@@ -2,6 +2,14 @@
 //! on the test phone over the USB cable. Personal features of the Ilha are not part of this app.
 
 mod adb;
+mod agentes;
+mod android;
+mod hooks;
+mod job;
+mod mcp;
+mod orq;
+mod portal;
+mod pty;
 mod audio;
 mod bus;
 mod clima;
@@ -102,7 +110,38 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
-        .invoke_handler(tauri::generate_handler![box_key, autostart, quit])
+        .invoke_handler(tauri::generate_handler![
+            box_key,
+            autostart,
+            quit,
+            orq::orq_load,
+            orq::orq_save,
+            orq::orquestra_open,
+            orq::win_fullscreen,
+            orq::orq_hooks,
+            orq::pty_spawn,
+            orq::pty_attach,
+            orq::pty_write,
+            orq::pty_resize,
+            orq::pty_kill,
+            orq::pty_alive,
+            orq::pty_exit_code,
+            orq::pty_which,
+            portal::portal_open,
+            portal::portal_detach,
+            portal::portal_alive,
+            portal::portal_nav,
+            portal::portal_input,
+            portal::portal_close,
+            mcp::orq_fila_limpar,
+            android::android_status,
+            android::android_open,
+            android::android_alive,
+            android::android_detach,
+            android::android_nav,
+            android::android_input,
+            android::android_close,
+        ])
         .setup(|app| {
             let dir = app.path().app_config_dir()?;
             fs::create_dir_all(&dir)?;
@@ -132,6 +171,12 @@ pub fn run() {
             clima::spawn(&dir);
             ponto::init(&dir);
             sys::spawn();
+            app.manage(pty::Ptys::default());
+            app.manage(portal::Portals::default());
+            app.manage(std::sync::Arc::new(android::Android::default()));
+            hooks::spawn(app.handle().clone());
+            mcp::spawn(app.handle().clone());
+            agentes::init(app.handle().clone());
 
             let open = MenuItem::with_id(app, "open", "Ajustes", true, None::<&str>)?;
             let phone = MenuItem::with_id(app, "phone", "Mostrar no celular", true, None::<&str>)?;

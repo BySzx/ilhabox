@@ -77,7 +77,7 @@ fn own_tools() -> PathBuf {
 }
 
 /// Prefers the adb of the Android SDK: two different adb versions kill each other's server.
-fn find_adb() -> Option<PathBuf> {
+pub fn find_adb() -> Option<PathBuf> {
     candidates().into_iter().find(|p| p.is_file())
 }
 

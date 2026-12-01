@@ -11,3 +11,4 @@
 - Mudou algo em `android/`? Suba `android/versao.txt`.
 - O celular fica sempre deitado (`sensorLandscape`): desenhe as telas pra paisagem.
 - Não guardar senhas, chaves ou tokens em arquivos versionados (exceção consciente: `android/ilhabox.jks`, chave só de sideload do celular de teste, repositório privado).
+- Orquestra (portada da Ilha do Gustavo): hooks do Claude Code na porta 47833 e MCP na 47834 (a Ilha de casa usa 47823/47824). Regras do Maestro em `src-tauri/src/orquestra-regras.md` (padrão) e editáveis nos Ajustes; só Claude (sem Codex). O portal Android usa o adb do SDK da IlhaBox e nunca roda `kill-server`.

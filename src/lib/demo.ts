@@ -71,6 +71,17 @@ export function seed(f: Fire): void {
   fire("phone", { status: "conectado", serial: "R58N", modelo: "SM A105M", easypacs: ["br.com.easypac.monitoramento", "br.com.easypac.supervisor"], appVersao: 1, erro: "" });
   fire("update", { current: "0.1.0", version: null });
   fire("celular-bateria", { nivel: 82, carregando: true, temp: 31.2 });
+  fire("agentes", {
+    hooks: true,
+    orquestra: true,
+    lista: [
+      { sessao: "a", cartao: "c2", nome: "Front", projeto: "ilhabox", fase: "esperando", desde: now - 2 * 60000, detalhe: "Claude needs your permission to use Bash", inicio_tarefa: now - 9 * 60000 },
+      { sessao: "b", cartao: "c1", nome: "Maestro", projeto: "ilhabox", fase: "trabalhando", desde: now - 6 * 60000, detalhe: "Separar a tela de tickets em duas abas e revisar", inicio_tarefa: now - 6 * 60000 },
+      { sessao: "c", cartao: "c3", nome: "Testes", projeto: "ilhabox", fase: "trabalhando", desde: now - 60000, detalhe: "Rodar cargo clippy e resumir os erros", inicio_tarefa: now - 60000 },
+      { sessao: "d", cartao: "", nome: "", projeto: "suporte-scripts", fase: "pronto", desde: now - 25 * 60000, detalhe: "Ajustar o script de backup", inicio_tarefa: now - 40 * 60000 },
+    ],
+  });
+  if (new URLSearchParams(location.search).has("aviso")) setTimeout(() => fire("agente-aviso", { tipo: "esperando", quem: "Front", texto: "Claude needs your permission to use Bash", sessao: "a", cartao: "c2", ts: Date.now() }), 1500);
   fire("ticket-aberto", { numero: "48230", assunto: "Erro ao emitir NF-e", em: now - 20 * 60000 });
   let k = 0;
   const sysTick = () => {

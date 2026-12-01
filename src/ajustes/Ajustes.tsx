@@ -59,6 +59,34 @@ export function Ajustes(): JSX.Element {
   const [diag, setDiag] = createSignal("");
   const [matricula, setMatricula] = createSignal("");
   const [senha, setSenha] = createSignal("");
+  const [hooks, setHooks] = createSignal<boolean | null>(null);
+  const [regras, setRegras] = createSignal("");
+  const [regrasPadrao, setRegrasPadrao] = createSignal("");
+  const [regrasMsg, setRegrasMsg] = createSignal("");
+  onMount(() => {
+    void cmd<{ ligado: boolean }>("claude_hooks").then((r) => setHooks(r?.ligado ?? null), () => undefined);
+    void cmd<{ texto: string; padrao: string }>("orquestra_regras").then(
+      (r) => {
+        setRegras(r?.texto ?? "");
+        setRegrasPadrao(r?.padrao ?? "");
+      },
+      () => undefined,
+    );
+  });
+  const ligarHooks = (on: boolean) =>
+    void cmd<{ ligado: boolean }>(on ? "claude_hooks_ligar" : "claude_hooks_desligar").then(
+      (r) => setHooks(r?.ligado ?? null),
+      (e: Error) => setRegrasMsg(e.message),
+    );
+  const salvarRegras = (texto: string) =>
+    void cmd<{ texto: string }>("orquestra_regras_salvar", { texto }).then(
+      (r) => {
+        setRegras(r?.texto ?? texto);
+        setRegrasMsg("Regras salvas. Valem para o próximo Maestro que você abrir.");
+      },
+      (e: Error) => setRegrasMsg(e.message),
+    );
+
   const salvarPonto = () =>
     void cmd("ponto_salvar", { matricula: matricula() || ponto()?.matricula || "", senha: senha() }).then(
       () => {
@@ -362,6 +390,48 @@ export function Ajustes(): JSX.Element {
               </div>
             )}
           </For>
+        </section>
+
+        <section class="box wide">
+          <h2>Orquestra (agentes do Claude Code)</h2>
+          <span class="hint">
+            Terminais do Claude Code lado a lado num quadro, conversando entre si. O Maestro (Opus) divide o trabalho e cria até 2 trabalhadores (Sonnet), cada um com um
+            testador (Haiku). No celular, a página Agentes mostra quem está trabalhando e avisa quando um termina ou precisa de você.
+          </span>
+          <div class="row">
+            <button class="btn" onClick={() => void cmd("orquestra_abrir").catch((e: Error) => setRegrasMsg(e.message))}>
+              Abrir Orquestra
+            </button>
+            <Show
+              when={hooks()}
+              fallback={
+                <button class="btn ghost" onClick={() => ligarHooks(true)}>
+                  Ligar avisos do Claude Code
+                </button>
+              }
+            >
+              <span class="hint">
+                <Check size={13} /> Avisos do Claude Code ligados
+              </span>
+              <button class="btn ghost" onClick={() => ligarHooks(false)}>
+                Desligar
+              </button>
+            </Show>
+          </div>
+          <span class="hint">Os avisos entram no ~/.claude/settings.json e valem para os Claudes abertos depois de ligar.</span>
+          <label class="field">
+            Regras do Maestro (quais modelos, quantos agentes, playbooks por área)
+            <textarea rows={12} class="mono" value={regras()} onInput={(e) => setRegras(e.currentTarget.value)} />
+          </label>
+          <div class="row">
+            <button class="btn" onClick={() => salvarRegras(regras())}>
+              Salvar regras
+            </button>
+            <button class="btn ghost" disabled={regras() === regrasPadrao()} onClick={() => salvarRegras("")}>
+              Voltar ao padrão
+            </button>
+            <span class="hint">{regrasMsg()}</span>
+          </div>
         </section>
 
         <section class="box">

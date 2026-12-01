@@ -1,8 +1,9 @@
-import { Activity, CloudSun, Clock3, Cpu, Download, House, LayoutGrid, MessageCircle, Music, Ticket, Zap } from "lucide-solid";
+import { Activity, Bot, CloudSun, Clock3, Cpu, Download, House, LayoutGrid, MessageCircle, Music, Ticket, Zap } from "lucide-solid";
 import { createEffect, createSignal, For, on, onMount, Show, type JSX } from "solid-js";
 import { cmd, online, phone } from "../lib/api";
 import { rgba } from "../lib/color";
-import { artColor, clock, config, isLunch, length, media, now, onNewMessage, openTicket, paused, running, sys, tag, toast, update } from "../lib/state";
+import { agenteAviso, agentes, artColor, clock, setAgenteAviso, config, isLunch, length, media, now, onNewMessage, openTicket, paused, running, sys, tag, toast, update } from "../lib/state";
+import { Agentes } from "./pages/Agentes";
 import { Ambiente } from "./pages/Ambiente";
 import { Atalhos } from "./pages/Atalhos";
 import { Automacao } from "./pages/Automacao";
@@ -26,6 +27,7 @@ const PAGES: { id: string; label: string; icon: (p: { size: number }) => JSX.Ele
   { id: "musica", label: "Música", icon: Music, view: Musica },
   { id: "whats", label: "Whats", icon: MessageCircle, view: Whats },
   { id: "atalhos", label: "Atalhos", icon: LayoutGrid, view: Atalhos },
+  { id: "agentes", label: "Agentes", icon: Bot, view: Agentes },
   { id: "status", label: "Status", icon: Activity, view: Status },
   { id: "sistema", label: "Sistema", icon: Cpu, view: Sistema },
   { id: "ambiente", label: "Ambiente", icon: CloudSun, view: Ambiente },
@@ -135,6 +137,9 @@ export function App(): JSX.Element {
             <button classList={{ on: page() === i() }} onClick={() => go(p.id)} aria-label={p.label}>
               <p.icon size={22} />
               <span>{p.label}</span>
+              <Show when={p.id === "agentes" && agentes().lista.some((a) => a.fase === "esperando")}>
+                <i class="dock-badge" />
+              </Show>
             </button>
           )}
         </For>
@@ -155,6 +160,29 @@ export function App(): JSX.Element {
             <span class="wt-body">
               <b>{m().chat}</b>
               <span>{m().text}</span>
+            </span>
+          </button>
+        )}
+      </Show>
+
+      <Show when={agenteAviso()}>
+        {(a) => (
+          <button
+            class="wtoast agtoast"
+            classList={{ wait: a().tipo === "esperando" }}
+            onClick={() => {
+              setAgenteAviso(null);
+              go("agentes");
+            }}
+          >
+            <span class="ag-ico">
+              <Bot size={22} />
+            </span>
+            <span class="wt-body">
+              <b>
+                {a().quem} · {a().tipo === "esperando" ? "precisa de você" : "terminou"}
+              </b>
+              <span>{a().texto}</span>
             </span>
           </button>
         )}

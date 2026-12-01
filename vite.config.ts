@@ -13,6 +13,6 @@ export default defineConfig({
     target: "es2019",
     cssMinify: true,
     reportCompressedSize: false,
-    rollupOptions: { input: { index: fileURLToPath(new URL("index.html", import.meta.url)), box: fileURLToPath(new URL("box.html", import.meta.url)) } },
+    rollupOptions: { input: { index: fileURLToPath(new URL("index.html", import.meta.url)), box: fileURLToPath(new URL("box.html", import.meta.url)), orquestra: fileURLToPath(new URL("orquestra.html", import.meta.url)) } },
   },
 });
