@@ -16,7 +16,7 @@ use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM
 use windows::Win32::System::Ole::CF_DIB;
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT};
-use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, MessageBeep, MB_ICONHAND, MSG, WM_HOTKEY};
+use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};
 
 const NO_WINDOW: u32 = 0x0800_0000;
 const KEEP: usize = 60;
@@ -164,7 +164,6 @@ pub fn spawn() {
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
             if msg.message == WM_HOTKEY {
                 if let Err(e) = take() {
-                    let _ = MessageBeep(MB_ICONHAND);
                     diag::log(&format!("print: {e}"));
                     bus::send("print", json!({ "erro": e }), false);
                 }
