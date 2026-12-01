@@ -59,6 +59,7 @@ export function Ajustes(): JSX.Element {
   const [diag, setDiag] = createSignal("");
   const [matricula, setMatricula] = createSignal("");
   const [senha, setSenha] = createSignal("");
+  const [printMsg, setPrintMsg] = createSignal("");
   const [hooks, setHooks] = createSignal<boolean | null>(null);
   const [regras, setRegras] = createSignal("");
   const [regrasPadrao, setRegrasPadrao] = createSignal("");
@@ -390,6 +391,31 @@ export function Ajustes(): JSX.Element {
               </div>
             )}
           </For>
+        </section>
+
+        <section class="box">
+          <h2>Print do celular</h2>
+          <span class="hint">
+            Aperte <b>Ctrl+Alt+P</b> em qualquer lugar do PC: a tela do celular vai para a área de transferência, pronta para colar com Ctrl+V no WhatsApp, no Movidesk ou
+            onde quiser. A seta do mouse não aparece no print e a tela do celular pisca para confirmar. Uma cópia fica salva em Imagens\IlhaBox.
+          </span>
+          <div class="row">
+            <button
+              class="btn"
+              onClick={() =>
+                void cmd("print_celular").then(
+                  () => setPrintMsg("Print copiado. É só colar com Ctrl+V."),
+                  (e: Error) => setPrintMsg(e.message),
+                )
+              }
+            >
+              Copiar print agora
+            </button>
+            <button class="btn ghost" onClick={() => void cmd("print_pasta").catch((e: Error) => setPrintMsg(e.message))}>
+              Abrir pasta dos prints
+            </button>
+            <span class="hint">{printMsg()}</span>
+          </div>
         </section>
 
         <section class="box wide">

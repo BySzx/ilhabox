@@ -33,19 +33,34 @@ impl Drop for ServiceGuard {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum To {
+    All,
+    Panel,
+    Service,
+}
+
 /// Sends one event to every open pointer stream.
 pub fn send(json: &str) {
-    deliver(json, false);
+    deliver(json, To::All);
 }
 
 /// Sends one event only to the panel page (the audio visualizer).
 pub fn send_panel(json: &str) {
-    deliver(json, true);
+    deliver(json, To::Panel);
 }
 
-fn deliver(json: &str, panel_only: bool) {
+/// Sends one event only to the phone's mouse service (pointer hide and screenshot flash).
+pub fn send_service(json: &str) {
+    deliver(json, To::Service);
+}
+
+fn deliver(json: &str, to: To) {
     let line = format!("data: {json}\n\n");
-    SUBS.lock().retain(|(tx, panel)| (panel_only && !panel) || !matches!(tx.try_send(line.clone()), Err(TrySendError::Disconnected(_) | TrySendError::Full(_))));
+    SUBS.lock().retain(|(tx, panel)| {
+        let skip = (to == To::Panel && !panel) || (to == To::Service && *panel);
+        skip || !matches!(tx.try_send(line.clone()), Err(TrySendError::Disconnected(_) | TrySendError::Full(_)))
+    });
 }
 
 fn serve(stream: TcpStream, key: &str) -> std::io::Result<()> {

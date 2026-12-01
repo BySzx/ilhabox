@@ -113,6 +113,8 @@ pub fn run(app: &AppHandle, name: &str, args: Value) -> Result<Value, String> {
         }
         "abrir_ticket" => watch::open_ticket(&str_arg(&args, "numero")).map(|_| Value::Null),
         "mixer" => audio::mixer(),
+        "print_celular" => crate::print::take(),
+        "print_pasta" => crate::print::open_folder(),
         "agente_mensagem" => agentes::message(&str_arg(&args, "cartao"), &str_arg(&args, "texto")),
         "orquestra_abrir" => agentes::open_orquestra(),
         "claude_hooks" => Ok(serde_json::json!({ "ligado": crate::hooks::installed() })),

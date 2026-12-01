@@ -176,6 +176,17 @@ public class Mouse extends AccessibilityService {
         show(shown && !ours);
     }
 
+    /** White blink after a screenshot taken by the PC, then the pointer comes back. */
+    private void flash() {
+        if (layer == null) return;
+        View white = new View(this);
+        white.setBackgroundColor(Color.WHITE);
+        white.setAlpha(0.7f);
+        layer.addView(white, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        white.animate().alpha(0f).setDuration(380).withEndAction(() -> layer.removeView(white)).start();
+        checkFront();
+    }
+
     private void show(boolean on) {
         if (arrow != null) arrow.setVisibility(on ? View.VISIBLE : View.GONE);
     }
@@ -207,6 +218,12 @@ public class Mouse extends AccessibilityService {
                 return;
             case "move":
                 place((float) e.optDouble("x"), (float) e.optDouble("y"));
+                return;
+            case "hide":
+                show(false);
+                return;
+            case "flash":
+                flash();
                 return;
             default:
                 break;

@@ -22,6 +22,7 @@ mod lyrics;
 mod media;
 mod mouse;
 mod pc;
+mod print;
 mod ponto;
 mod server;
 mod sys;
@@ -171,6 +172,7 @@ pub fn run() {
             clima::spawn(&dir);
             ponto::init(&dir);
             sys::spawn();
+            print::spawn();
             app.manage(pty::Ptys::default());
             app.manage(portal::Portals::default());
             app.manage(std::sync::Arc::new(android::Android::default()));
