@@ -167,7 +167,7 @@ function ClimaSheet(p: { close: () => void }): JSX.Element {
               <Show when={c().medido}>
                 {(m) => (
                   <div class="wx-measured">
-                    <Thermometer size={13} /> medido às {hour(m().em)} na estação {m().estacao} ({m().km} km)
+                    <Thermometer size={13} /> medido às {hour(m().em)} · {m().estacao} ({m().km} km)
                     {c().previsto != null ? ` · modelos: ${deg(c().previsto)}` : ""}
                   </div>
                 )}

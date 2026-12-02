@@ -426,7 +426,7 @@ pub fn inmet_measured(v: &Value, st: &Station, dist: f64, clock: Clock) -> Optio
         .filter(|(at, _, _)| *at <= clock.now + HOUR && clock.now - *at <= 3 * HOUR)
         .max_by_key(|(at, _, _)| *at)
         .map(|(at, r, temp)| Measured {
-            estacao: st.nome.clone(),
+            estacao: format!("estação {} do INMET", st.nome),
             km: dist,
             temp,
             umidade: num(&r["UMD_INS"]),
