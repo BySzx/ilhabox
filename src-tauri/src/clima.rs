@@ -1,8 +1,8 @@
-//! Weather for the home screen. The same spot is read from six forecasts (ECMWF, NOAA GFS and DWD ICON
-//! through Open-Meteo, MET Norway, wttr.in and CPTEC/INPE) and merged: medians for temperatures, the
-//! most common condition, and the chance of rain from the sources' own odds plus how many see rain.
-//! "Now" comes from the nearest INMET automatic station when there is a fresh reading, and INMET
-//! warnings covering the spot are listed. The spot is the one set in Ajustes, or else Windows
+//! Weather for the home screen. The same spot is read from five forecasts (ECMWF, NOAA GFS and DWD
+//! ICON through Open-Meteo, plus the official Brazilian ones from CPTEC/INPE and INMET for the town)
+//! and merged: medians for temperatures, the most common condition, and the chance of rain from the
+//! sources' own odds plus how many see rain. "Now" comes from the nearest airport's hourly METAR
+//! when there is a fresh one, and INMET warnings covering the spot are listed. The spot is the one set in Ajustes, or else Windows
 //! location, or else the internet address.
 
 use crate::clima_fontes::{self as fontes, Clock, Reading, HOUR};
@@ -244,7 +244,8 @@ fn round() -> bool {
 
 async fn text(url: &str) -> Option<String> {
     let b = http().get(url).send().await.ok()?.error_for_status().ok()?.bytes().await.ok()?;
-    Some(String::from_utf8_lossy(&b).into_owned())
+    // CPTEC answers in ISO-8859-1: any byte sequence that is not UTF-8 is read as Latin-1.
+    Some(String::from_utf8(b.to_vec()).unwrap_or_else(|_| b.iter().map(|&c| c as char).collect()))
 }
 
 async fn run() -> bool {
@@ -261,15 +262,12 @@ async fn run() -> bool {
         fontes::open_meteo_url(lat, lon, "ecmwf_ifs025"),
         fontes::open_meteo_url(lat, lon, "gfs_seamless"),
         fontes::open_meteo_url(lat, lon, "icon_seamless"),
-        format!("https://api.met.no/weatherapi/locationforecast/2.0/compact?lat={lat:.4}&lon={lon:.4}"),
-        format!("https://wttr.in/{lat:.4},{lon:.4}?format=j1"),
     ];
     let jobs = urls.map(|u| tokio::spawn(async move { get(&u).await }));
-    let cptec_job = tokio::spawn(text_owned(fontes::cptec_url(lat, lon)));
-    let station_job = tokio::spawn(measured(lat, lon, clock));
-    let metar_url = format!("https://aviationweather.gov/api/data/metar?bbox={:.3},{:.3},{:.3},{:.3}&format=json", lat - 0.4, lon - 0.4, lat + 0.4, lon + 0.4);
-    let metar_job = tokio::spawn(async move { get(&metar_url).await.and_then(|v| fontes::metar(&v, (lat, lon), 40.0, clock)) });
-    let alerts_job = tokio::spawn(alerts(lat, lon, city(&place.nome), clock.now));
+    let metar_job = tokio::spawn(airport(lat, lon, clock));
+    let alerts_job = tokio::spawn(alerts(lat, lon, city(&place), clock.now));
+    let cptec_xml = text(&fontes::cptec_url(lat, lon)).await;
+    let inmet_job = tokio::spawn(inmet_forecast(cptec_xml.clone(), place.clone(), clock));
     let (week_url, air_url) = (fontes::week_url(lat, lon), fontes::air_url(lat, lon));
     let week_job = tokio::spawn(async move { get(&week_url).await });
     let air_job = tokio::spawn(async move { get(&air_url).await });
@@ -279,14 +277,14 @@ async fn run() -> bool {
     }
     let read = |i: usize, f: &dyn Fn(&Value) -> Option<Reading>| answers[i].as_ref().and_then(f);
     let today = fontes::ymd(clock.day + 12 * HOUR);
-    let cptec = cptec_job.await.ok().flatten().and_then(|x| fontes::cptec(&x, &today));
+    let cptec = cptec_xml.and_then(|x| fontes::cptec(&x, &today));
+    let inmet = inmet_job.await.ok().flatten();
     let tried: Vec<(&str, Option<Reading>)> = vec![
         ("ECMWF", read(0, &|v| fontes::open_meteo(v, "ECMWF", clock))),
         ("NOAA GFS", read(1, &|v| fontes::open_meteo(v, "NOAA GFS", clock))),
         ("DWD ICON", read(2, &|v| fontes::open_meteo(v, "DWD ICON", clock))),
-        ("MET Norway", read(3, &|v| fontes::met_no(v, clock))),
-        ("wttr.in", read(4, &|v| fontes::wttr(v, clock))),
         ("CPTEC/INPE", cptec),
+        ("INMET previsão", inmet),
     ];
     let all: Vec<Reading> = tried.iter().filter_map(|(_, r)| r.as_ref()).map(Reading::copy).collect();
     let mut status: Vec<Value> = tried
@@ -315,15 +313,12 @@ async fn run() -> bool {
         true
     };
     let waiting = |nome: &str| json!({ "nome": nome, "ok": false, "esperando": true });
-    let mut ok = publish(None, &[], &[status.clone(), vec![waiting("Aeroporto (METAR)"), waiting("INMET estação"), waiting("INMET avisos")]].concat());
+    let mut ok = publish(None, &[], &[status.clone(), vec![waiting("Aeroporto (METAR)"), waiting("INMET avisos")]].concat());
 
-    step("lendo as medições (aeroporto e estação do INMET)");
-    let airport = metar_job.await.ok().flatten();
-    let station = station_job.await.ok().flatten();
-    status.push(json!({ "nome": "Aeroporto (METAR)", "ok": airport.is_some(), "temp": airport.as_ref().map(|m| m.temp) }));
-    status.push(json!({ "nome": "INMET estação", "ok": station.is_some(), "temp": station.as_ref().map(|m| m.temp) }));
-    // The closest real measurement wins; models only fill in what nobody measured.
-    let measured = [airport, station].into_iter().flatten().min_by(|a, b| a.km.total_cmp(&b.km));
+    step("lendo a medição do aeroporto");
+    // A real measurement wins over the models for "now"; they only fill in what nobody measured.
+    let measured = metar_job.await.ok().flatten();
+    status.push(json!({ "nome": "Aeroporto (METAR)", "ok": measured.is_some(), "temp": measured.as_ref().map(|m| m.temp) }));
     ok |= publish(measured.as_ref(), &[], &[status.clone(), vec![waiting("INMET avisos")]].concat());
 
     step("lendo os avisos do INMET");
@@ -337,33 +332,58 @@ async fn run() -> bool {
     ok
 }
 
-async fn text_owned(url: String) -> Option<String> {
-    text(&url).await
+/// The town's name: first part of a place picked in the settings ("Maringá, Paraná, Brasil"),
+/// last part of one found by location ("Zona 7, Maringá").
+fn city(place: &Place) -> String {
+    let parts: Vec<&str> = place.nome.split(',').map(str::trim).collect();
+    let pick = if place.origem == "manual" { parts.first() } else { parts.last() };
+    pick.copied().unwrap_or("").to_string()
 }
 
-fn city(place: &str) -> String {
-    place.rsplit(',').next().unwrap_or("").trim().to_string()
+// ---------------------------------------------------------------- airport (measured now)
+
+/// Latest METAR of the nearest airport within 40 km: aviationweather.gov first, NOAA's raw
+/// gateway as the second way in.
+async fn airport(lat: f64, lon: f64, clock: Clock) -> Option<fontes::Measured> {
+    let url = format!("https://aviationweather.gov/api/data/metar?bbox={:.3},{:.3},{:.3},{:.3}&format=json", lat - 0.4, lon - 0.4, lat + 0.4, lon + 0.4);
+    if let Some(m) = get(&url).await.and_then(|v| fontes::metar(&v, (lat, lon), 40.0, clock)) {
+        return Some(m);
+    }
+    let (icao, name, d) = fontes::AIRPORTS.iter().map(|(i, n, a, b)| (*i, *n, fontes::km((lat, lon), (*a, *b)))).filter(|x| x.2 <= 40.0).min_by(|a, b| a.2.total_cmp(&b.2))?;
+    let txt = text(&format!("https://tgftp.nws.noaa.gov/data/observations/metar/stations/{icao}.TXT")).await?;
+    fontes::metar_raw(&txt, icao, name, d, clock)
 }
 
 // ---------------------------------------------------------------- INMET
 
-static STATIONS: Mutex<Option<(Vec<fontes::Station>, i64)>> = Mutex::new(None);
+/// IBGE code of the town, found once: (state/town, code).
+static IBGE: Mutex<Option<(String, String)>> = Mutex::new(None);
 
-/// Temperature measured now at the nearest INMET automatic station (up to 40 km).
-async fn measured(lat: f64, lon: f64, clock: Clock) -> Option<fontes::Measured> {
-    let fresh = STATIONS.lock().as_ref().is_some_and(|(l, at)| !l.is_empty() && clock.now - at < 24 * HOUR);
-    if !fresh {
-        let list = fontes::inmet_stations(&get("https://apitempo.inmet.gov.br/estacoes/T").await?);
-        *STATIONS.lock() = Some((list, clock.now));
-    }
-    let (code, nome, slat, slon, dist) = {
-        let g = STATIONS.lock();
-        let (st, d) = fontes::nearest(&g.as_ref()?.0, (lat, lon), 40.0)?;
-        (st.code.clone(), st.nome.clone(), st.lat, st.lon, d)
+/// INMET's official forecast for the town (apiprevmet3, by IBGE code; no token needed). Town and
+/// state come from CPTEC's answer, or else from the place picked in the settings.
+async fn inmet_forecast(cptec_xml: Option<String>, place: Place, clock: Clock) -> Option<Reading> {
+    let (town, uf) = match cptec_xml.as_deref().and_then(|x| Some((fontes::tag(x, "nome")?, fontes::tag(x, "uf")?))) {
+        Some((n, u)) => (n.trim().to_string(), u.trim().to_uppercase()),
+        None => {
+            let parts: Vec<&str> = place.nome.split(',').map(str::trim).collect();
+            (parts.first()?.to_string(), fontes::uf(parts.get(1)?)?.to_string())
+        }
     };
-    let url = format!("https://apitempo.inmet.gov.br/estacao/{}/{}/{code}", fontes::ymd(clock.now - 24 * HOUR), fontes::ymd(clock.now));
-    let st = fontes::Station { code, nome, lat: slat, lon: slon };
-    fontes::inmet_measured(&get(&url).await?, &st, dist, clock)
+    let key = format!("{uf}/{}", fontes::plain_lower(&town));
+    let known = IBGE.lock().as_ref().filter(|(k, _)| *k == key).map(|(_, c)| c.clone());
+    let code = match known {
+        Some(c) => c,
+        None => {
+            let list = get(&format!("https://servicodados.ibge.gov.br/api/v1/localidades/estados/{uf}/municipios")).await?;
+            let c = fontes::ibge_code(&list, &town)?;
+            *IBGE.lock() = Some((key, c.clone()));
+            c
+        }
+    };
+    let v = get(&format!("https://apiprevmet3.inmet.gov.br/previsao/{code}")).await?;
+    let day = fontes::ymd(clock.day + 12 * HOUR);
+    let dmy = format!("{}/{}/{}", day.get(8..10)?, day.get(5..7)?, day.get(0..4)?);
+    fontes::inmet_forecast(&v, &code, &dmy, (clock.now - clock.day) / HOUR)
 }
 
 static CAPS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());

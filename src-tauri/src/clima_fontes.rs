@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 
 pub const HOUR: i64 = 3_600_000;
 
-/// One forecast. Daily-only sources (CPTEC) leave the "now" fields empty.
+/// One forecast. Daily-only sources (CPTEC, INMET) leave the "now" fields empty.
 pub struct Reading {
     pub fonte: &'static str,
     pub agora: Option<f64>,
@@ -31,7 +31,7 @@ impl Reading {
     }
 }
 
-/// What a nearby INMET station measured.
+/// What was measured nearby (the airport's METAR).
 pub struct Measured {
     pub estacao: String,
     pub km: f64,
@@ -256,81 +256,8 @@ pub fn air(v: &Value) -> Option<Value> {
     Some(json!({ "aqi": aqi, "nivel": nivel, "pm25": r("pm2_5"), "pm10": r("pm10"), "o3": r("ozone"), "no2": r("nitrogen_dioxide") }))
 }
 
-// ---------------------------------------------------------------- MET Norway
-
-fn symbol(code: &str) -> &'static str {
-    match code {
-        c if c.contains("thunder") => "tempestade",
-        c if c.contains("rain") || c.contains("sleet") || c.contains("snow") => "chuva",
-        c if c.contains("fog") => "neblina",
-        c if c.starts_with("partlycloudy") => "parcial",
-        c if c.starts_with("cloudy") => "nublado",
-        _ => "sol",
-    }
-}
-
-pub fn met_no(v: &Value, clock: Clock) -> Option<Reading> {
-    let now = clock.now;
-    let series: Vec<(i64, &Value)> = v["properties"]["timeseries"].as_array()?.iter().filter_map(|e| Some((iso_ms(e["time"].as_str()?)?, &e["data"]))).collect();
-    let (_, cur) = series.iter().rev().find(|(t, _)| *t <= now).or(series.first())?;
-    let details = &cur["instant"]["details"];
-    let temp = |d: &Value| d["instant"]["details"]["air_temperature"].as_f64();
-    let rain = |d: &Value| d["next_1_hours"]["details"]["precipitation_amount"].as_f64();
-    let code = cur["next_1_hours"]["summary"]["symbol_code"].as_str().or(cur["next_6_hours"]["summary"]["symbol_code"].as_str()).unwrap_or("");
-    let (min, max) = min_max(clock, series.iter().filter_map(|(t, d)| Some((*t, temp(d)?))))?;
-    Some(Reading {
-        fonte: "MET Norway",
-        agora: Some(temp(cur)?),
-        sensacao: None,
-        umidade: details["relative_humidity"].as_f64(),
-        vento: details["wind_speed"].as_f64().map(|ms| ms * 3.6),
-        min: Some(min),
-        max: Some(max),
-        cond: Some(symbol(code)),
-        dia: !code.ends_with("_night"),
-        chuva_mm: Some(series.iter().filter(|(t, _)| clock.next3(*t)).filter_map(|(_, d)| rain(d)).sum()),
-        prob: None,
-        horas: series.iter().filter_map(|(t, d)| Some((*t, temp(d)?, rain(d).unwrap_or(0.0)))).collect(),
-    })
-}
-
-// ---------------------------------------------------------------- wttr.in
-
-fn wwo(code: i64) -> &'static str {
-    match code {
-        113 => "sol",
-        116 => "parcial",
-        119 | 122 => "nublado",
-        143 | 248 | 260 => "neblina",
-        200 | 386 | 389 | 392 | 395 => "tempestade",
-        _ => "chuva",
-    }
-}
-
 fn num(x: &Value) -> Option<f64> {
     x.as_f64().or_else(|| x.as_str().and_then(|s| s.trim().replace(',', ".").parse::<f64>().ok()))
-}
-
-pub fn wttr(v: &Value, clock: Clock) -> Option<Reading> {
-    let cur = &v["current_condition"][0];
-    let day = &v["weather"][0];
-    let now = clock.now;
-    let hours: Vec<(i64, &Value)> = day["hourly"].as_array()?.iter().filter_map(|h| Some((clock.day + num(&h["time"])? as i64 / 100 * HOUR, h))).collect();
-    let slot = hours.iter().rev().find(|(t, _)| *t <= now).map(|(_, h)| *h);
-    Some(Reading {
-        fonte: "wttr.in",
-        agora: Some(num(&cur["temp_C"])?),
-        sensacao: num(&cur["FeelsLikeC"]),
-        umidade: num(&cur["humidity"]),
-        vento: num(&cur["windspeedKmph"]),
-        min: num(&day["mintempC"]),
-        max: num(&day["maxtempC"]),
-        cond: Some(wwo(num(&cur["weatherCode"])? as i64)),
-        dia: true,
-        chuva_mm: Some(slot.and_then(|h| num(&h["precipMM"])).unwrap_or(0.0)),
-        prob: slot.and_then(|h| num(&h["chanceofrain"])),
-        horas: hours.iter().filter_map(|(t, h)| Some((*t, num(&h["tempC"])?, num(&h["precipMM"]).unwrap_or(0.0) / 3.0))).collect(),
-    })
 }
 
 // ---------------------------------------------------------------- CPTEC/INPE (daily)
@@ -347,14 +274,129 @@ pub fn cptec(xml: &str, today: &str) -> Option<Reading> {
     Some(Reading::daily("CPTEC/INPE", n("minima")?, n("maxima")?))
 }
 
-// ---------------------------------------------------------------- INMET stations (measured)
+// ---------------------------------------------------------------- INMET forecast per town
 
-pub struct Station {
-    pub code: String,
-    pub nome: String,
-    pub lat: f64,
-    pub lon: f64,
+/// IBGE state code (UF) from the state's name as the geocoders write it.
+pub fn uf(state: &str) -> Option<&'static str> {
+    let s = plain_lower(state);
+    const UFS: [(&str, &str); 27] = [
+        ("acre", "AC"), ("alagoas", "AL"), ("amapa", "AP"), ("amazonas", "AM"), ("bahia", "BA"), ("ceara", "CE"), ("distrito federal", "DF"), ("espirito santo", "ES"),
+        ("goias", "GO"), ("maranhao", "MA"), ("mato grosso do sul", "MS"), ("mato grosso", "MT"), ("minas gerais", "MG"), ("para", "PA"), ("paraiba", "PB"),
+        ("parana", "PR"), ("pernambuco", "PE"), ("piaui", "PI"), ("rio de janeiro", "RJ"), ("rio grande do norte", "RN"), ("rio grande do sul", "RS"),
+        ("rondonia", "RO"), ("roraima", "RR"), ("santa catarina", "SC"), ("sao paulo", "SP"), ("sergipe", "SE"), ("tocantins", "TO"),
+    ];
+    UFS.iter().find(|(n, _)| s == *n).map(|(_, u)| *u)
 }
+
+/// Lowercase without accents, for matching place names.
+pub fn plain_lower(s: &str) -> String {
+    s.trim()
+        .to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+            'é' | 'ê' | 'è' | 'ë' => 'e',
+            'í' | 'î' | 'ì' | 'ï' => 'i',
+            'ó' | 'ô' | 'õ' | 'ò' | 'ö' => 'o',
+            'ú' | 'û' | 'ù' | 'ü' => 'u',
+            'ç' => 'c',
+            c => c,
+        })
+        .collect()
+}
+
+/// IBGE code of `city` in the list from servicodados.ibge.gov.br /localidades/estados/{UF}/municipios.
+pub fn ibge_code(list: &Value, city: &str) -> Option<String> {
+    let want = plain_lower(city);
+    list.as_array()?.iter().find(|m| m["nome"].as_str().is_some_and(|n| plain_lower(n) == want)).and_then(|m| m["id"].as_i64().map(|i| i.to_string()).or_else(|| m["id"].as_str().map(str::to_string)))
+}
+
+/// Condition from INMET's Portuguese summary ("Muitas nuvens com pancadas de chuva e trovoadas").
+fn cond_pt(t: &str) -> Option<&'static str> {
+    let t = plain_lower(t);
+    Some(if t.contains("trovoad") || t.contains("tempestade") {
+        "tempestade"
+    } else if t.contains("chuv") || t.contains("pancada") || t.contains("garoa") {
+        "chuva"
+    } else if t.contains("nevoeiro") || t.contains("neblina") {
+        "neblina"
+    } else if t.contains("encoberto") || t.contains("muitas nuvens") || t.contains("nublado") {
+        "nublado"
+    } else if t.contains("poucas nuvens") || t.contains("parcialmente") || t.contains("algumas nuvens") {
+        "parcial"
+    } else if t.contains("claro") || t.contains("sol") || t.contains("limpo") {
+        "sol"
+    } else {
+        return None;
+    })
+}
+
+/// Today's minimum, maximum and condition from apiprevmet3.inmet.gov.br/previsao/{IBGE}. The first
+/// days come split into manha / tarde / noite; later days are one block.
+pub fn inmet_forecast(v: &Value, code: &str, today_dmy: &str, hour: i64) -> Option<Reading> {
+    let days = v.get(code)?.as_object()?;
+    let day = days.get(today_dmy).or_else(|| days.values().next())?;
+    let parts: Vec<&Value> = ["manha", "tarde", "noite"].iter().filter_map(|p| day.get(*p)).collect();
+    let parts = if parts.is_empty() { vec![day] } else { parts };
+    let max = parts.iter().filter_map(|p| num(&p["temp_max"])).reduce(f64::max)?;
+    let min = parts.iter().filter_map(|p| num(&p["temp_min"])).reduce(f64::min)?;
+    let now_part = match hour {
+        0..=11 => "manha",
+        12..=17 => "tarde",
+        _ => "noite",
+    };
+    let summary = day.get(now_part).or(parts.first().copied()).and_then(|p| p["resumo"].as_str()).unwrap_or("");
+    let mut r = Reading::daily("INMET previsão", min, max);
+    r.cond = cond_pt(summary);
+    Some(r)
+}
+
+/// Fallback when aviationweather.gov is out of reach: the airport's last raw METAR from NOAA's
+/// gateway (tgftp .../metar/stations/{ICAO}.TXT: a date line, then the report).
+pub fn metar_raw(txt: &str, icao: &str, name: &str, d: f64, clock: Clock) -> Option<Measured> {
+    let mut lines = txt.lines();
+    let when = lines.next()?.trim();
+    let report = lines.next()?.trim();
+    let (date, time) = when.split_once(' ')?;
+    let em = iso_ms(&format!("{}T{}:00Z", date.replace('/', "-"), time))?;
+    if clock.now - em > 2 * HOUR {
+        return None;
+    }
+    let words: Vec<&str> = report.split_whitespace().collect();
+    let tv = |x: &str| x.strip_prefix('M').map_or_else(|| x.parse::<f64>().ok(), |n| n.parse::<f64>().ok().map(|v| -v));
+    let (temp, dew) = words.iter().find_map(|w| {
+        let (a, b) = w.split_once('/')?;
+        (a.len() >= 2 && a.len() <= 3 && b.len() >= 2 && b.len() <= 3 && !w.contains("SM")).then(|| (tv(a), tv(b))).and_then(|(t, d)| Some((t?, d)))
+    })?;
+    let wind = words.iter().find(|w| w.ends_with("KT")).and_then(|w| w.get(3..5)).and_then(|s| s.parse::<f64>().ok());
+    Some(Measured {
+        estacao: format!("aeroporto {name} ({icao})"),
+        km: d,
+        temp,
+        umidade: dew.map(|dw| humidity(temp, dw).round()),
+        vento: wind.map(|kt| (kt * 1.852).round()),
+        chuva: None,
+        em,
+    })
+}
+
+/// Airports with METAR around Paraná and its neighbours, for the fallback (ICAO, name, lat, lon).
+pub const AIRPORTS: [(&str, &str, f64, f64); 12] = [
+    ("SBMG", "Maringá", -23.479, -52.012),
+    ("SBLO", "Londrina", -23.334, -51.130),
+    ("SBCA", "Cascavel", -25.000, -53.501),
+    ("SBFI", "Foz do Iguaçu", -25.596, -54.487),
+    ("SBCT", "Curitiba", -25.528, -49.176),
+    ("SBBI", "Curitiba Bacacheri", -25.405, -49.232),
+    ("SBPG", "Ponta Grossa", -25.185, -50.144),
+    ("SBGU", "Guarapuava", -25.388, -51.524),
+    ("SBTD", "Toledo", -24.686, -53.698),
+    ("SBUM", "Umuarama", -23.799, -53.314),
+    ("SBDN", "Presidente Prudente", -22.175, -51.425),
+    ("SBAU", "Araçatuba", -21.141, -50.425),
+];
+
+// ---------------------------------------------------------------- airport (METAR)
 
 pub fn km(a: (f64, f64), b: (f64, f64)) -> f64 {
     let (la1, la2) = (a.0.to_radians(), b.0.to_radians());
@@ -364,23 +406,6 @@ pub fn km(a: (f64, f64), b: (f64, f64)) -> f64 {
 }
 
 /// Automatic stations that are working, from apitempo /estacoes/T.
-pub fn inmet_stations(v: &Value) -> Vec<Station> {
-    let s = |x: &Value| x.as_str().map(|s| s.trim().to_string());
-    v.as_array()
-        .map(|l| {
-            l.iter()
-                .filter(|e| s(&e["CD_SITUACAO"]).is_none_or(|x| x.to_lowercase().starts_with("operante")))
-                .filter_map(|e| Some(Station { code: s(&e["CD_ESTACAO"])?, nome: s(&e["DC_NOME"]).unwrap_or_default(), lat: num(&e["VL_LATITUDE"])?, lon: num(&e["VL_LONGITUDE"])? }))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-pub fn nearest(list: &[Station], at: (f64, f64), max_km: f64) -> Option<(&Station, f64)> {
-    list.iter().map(|s| (s, km(at, (s.lat, s.lon)))).filter(|(_, d)| *d <= max_km).min_by(|a, b| a.1.total_cmp(&b.1))
-}
-
-/// Relative humidity from temperature and dew point (Magnus formula), in %.
 fn humidity(t: f64, dew: f64) -> f64 {
     let g = |x: f64| (17.62 * x) / (243.12 + x);
     (100.0 * (g(dew) - g(t)).exp()).clamp(0.0, 100.0)
@@ -410,29 +435,6 @@ pub fn metar(v: &Value, at: (f64, f64), max_km: f64, clock: Clock) -> Option<Mea
                 chuva: None,
                 em,
             }
-        })
-}
-
-/// Latest hourly record with a temperature, from apitempo /estacao/{start}/{end}/{code}. Hours are UTC.
-pub fn inmet_measured(v: &Value, st: &Station, dist: f64, clock: Clock) -> Option<Measured> {
-    let rows = v.as_array()?;
-    rows.iter()
-        .filter_map(|r| {
-            let hr = r["HR_MEDICAO"].as_str()?.trim();
-            let hh: i64 = hr.get(..2).unwrap_or(hr).parse().ok()?;
-            let at = iso_ms(r["DT_MEDICAO"].as_str()?)? + hh * HOUR;
-            Some((at, r, num(&r["TEM_INS"])?))
-        })
-        .filter(|(at, _, _)| *at <= clock.now + HOUR && clock.now - *at <= 3 * HOUR)
-        .max_by_key(|(at, _, _)| *at)
-        .map(|(at, r, temp)| Measured {
-            estacao: format!("estação {} do INMET", st.nome),
-            km: dist,
-            temp,
-            umidade: num(&r["UMD_INS"]),
-            vento: num(&r["VEN_VEL"]).map(|ms| ms * 3.6),
-            chuva: num(&r["CHUVA"]),
-            em: at,
         })
 }
 
@@ -599,6 +601,28 @@ mod tests {
     }
 
     #[test]
+    fn inmet_previsao() {
+        let v: Value = serde_json::from_str(r#"{"4115200":{"02/12/2026":{"manha":{"resumo":"Muitas nuvens com chuva","temp_max":"27","temp_min":"20"},"tarde":{"resumo":"Muitas nuvens com pancadas de chuva e trovoadas","temp_max":28,"temp_min":21},"noite":{"resumo":"Nublado","temp_max":24,"temp_min":19}},"03/12/2026":{"resumo":"Poucas nuvens","temp_max":30,"temp_min":19}}}"#).unwrap();
+        let r = inmet_forecast(&v, "4115200", "02/12/2026", 16).unwrap();
+        assert_eq!((r.min, r.max, r.cond), (Some(19.0), Some(28.0), Some("tempestade")));
+        let r = inmet_forecast(&v, "4115200", "03/12/2026", 9).unwrap();
+        assert_eq!((r.min, r.max, r.cond), (Some(19.0), Some(30.0), Some("parcial")));
+        let l: Value = serde_json::from_str(r#"[{"id":4115101,"nome":"Mandaguari"},{"id":4115200,"nome":"Maringá"}]"#).unwrap();
+        assert_eq!(ibge_code(&l, "Maringa").as_deref(), Some("4115200"));
+        assert_eq!(uf("Paraná"), Some("PR"));
+        assert_eq!(uf("Mato Grosso"), Some("MT"));
+    }
+
+    #[test]
+    fn metar_texto() {
+        let t = "2026/12/02 19:00\nSBMG 021900Z 34006KT 9999 -TSRA BKN030 FEW035CB 22/19 Q1012\n";
+        let clock = Clock { now: iso_ms("2026-12-02T19:20:00Z").unwrap(), day: 0 };
+        let m = metar_raw(t, "SBMG", "Maringá", 7.0, clock).unwrap();
+        assert_eq!((m.temp, m.umidade, m.vento), (22.0, Some(83.0), Some(11.0)));
+        assert!(metar_raw("2026/12/02 19:00\nSBMG 021900Z 00000KT CAVOK M02/M05 Q1030", "SBMG", "x", 1.0, clock).is_some_and(|m| m.temp == -2.0));
+    }
+
+    #[test]
     fn medians() {
         assert_eq!(median(vec![3.0, 1.0, 2.0]), Some(2.0));
         assert_eq!(median(vec![4.0, 1.0, 2.0, 3.0]), Some(2.5));
@@ -611,21 +635,6 @@ mod tests {
         assert_eq!((r.min, r.max), (Some(19.0), Some(29.0)));
         assert_eq!(tag("<a><b x=\"1\"><![CDATA[oi &amp; tchau]]></b></a>", "b").as_deref(), Some("oi & tchau"));
         assert_eq!(tags("<item><link>a</link></item><items/><item><link>b</link></item>", "item").len(), 2);
-    }
-
-    #[test]
-    fn stations() {
-        let v: Value = serde_json::from_str(r#"[{"CD_ESTACAO":"A701","DC_NOME":"SAO PAULO - MIRANTE","VL_LATITUDE":"-23.4963","VL_LONGITUDE":"-46.6200","CD_SITUACAO":"Operante"},{"CD_ESTACAO":"A771","DC_NOME":"SAO PAULO - INTERLAGOS","VL_LATITUDE":-23.7244,"VL_LONGITUDE":-46.6775,"CD_SITUACAO":"Pane"}]"#).unwrap();
-        let l = inmet_stations(&v);
-        assert_eq!(l.len(), 1);
-        let (s, d) = nearest(&l, (-23.55, -46.63), 40.0).unwrap();
-        assert_eq!(s.code, "A701");
-        assert!((5.0..7.0).contains(&d));
-        let now = iso_ms("2026-11-25T15:40:00Z").unwrap();
-        let rows: Value = serde_json::from_str(r#"[{"DT_MEDICAO":"2026-11-25","HR_MEDICAO":"1400","TEM_INS":"25.1","UMD_INS":"70","VEN_VEL":"2.0","CHUVA":"0"},{"DT_MEDICAO":"2026-11-25","HR_MEDICAO":"1500","TEM_INS":"26.3","UMD_INS":"66","VEN_VEL":"3.0","CHUVA":"0.4"},{"DT_MEDICAO":"2026-11-25","HR_MEDICAO":"1600","TEM_INS":null}]"#).unwrap();
-        let m = inmet_measured(&rows, s, d, Clock { now, day: 0 }).unwrap();
-        assert_eq!(m.temp, 26.3);
-        assert_eq!(m.em, iso_ms("2026-11-25T15:00:00Z").unwrap());
     }
 
     #[test]

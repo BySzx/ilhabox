@@ -123,8 +123,8 @@ export function seed(f: Fire): void {
     ar: { aqi: 38, nivel: "Boa", pm25: 9, pm10: 18, o3: 52, no2: 7 },
     fontes: [
       { nome: "ECMWF", ok: true, temp: 26.5, cond: "parcial" }, { nome: "NOAA GFS", ok: true, temp: 27.5, cond: "chuva" }, { nome: "DWD ICON", ok: true, temp: 25.7, cond: "parcial" },
-      { nome: "MET Norway", ok: true, temp: 26.3, cond: "nublado" }, { nome: "wttr.in", ok: false }, { nome: "CPTEC/INPE", ok: true, min: 19, max: 29 },
-      { nome: "INMET estação", ok: true }, { nome: "INMET avisos", ok: true },
+      { nome: "CPTEC/INPE", ok: true, min: 19, max: 29 }, { nome: "INMET previsão", ok: true, min: 19, max: 28, cond: "tempestade" },
+      { nome: "Aeroporto (METAR)", ok: true, temp: 22 }, { nome: "INMET avisos", ok: true },
     ],
   });
   setTimeout(() => fire("whats", { id: 4, at: Date.now(), chat: "Marina (Comercial)", text: "Consegue olhar agora?", avatar: null }), 2500);
