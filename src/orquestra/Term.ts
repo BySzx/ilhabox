@@ -28,10 +28,53 @@ export class TermHandle {
     });
     this.term.loadAddon(this.fit);
     this.term.onData((d) => void call("pty_write", { id: this.card.id, data: d }).catch(() => undefined));
+    // Windows shortcuts: Ctrl+V / Shift+Insert paste (xterm would send ^V), Ctrl+C copies when there is a selection.
+    this.term.attachCustomKeyEventHandler((e) => {
+      if (e.type !== "keydown") return true;
+      const k = e.key.toLowerCase();
+      if ((e.ctrlKey && !e.altKey && k === "v") || (e.shiftKey && e.key === "Insert")) return false;
+      if (e.ctrlKey && !e.altKey && (k === "c" || k === "insert") && this.term.hasSelection()) {
+        void navigator.clipboard.writeText(this.term.getSelection()).catch(() => undefined);
+        this.term.clearSelection();
+        return false;
+      }
+      return true;
+    });
+  }
+
+  private send(data: string): void {
+    void call("pty_write", { id: this.card.id, data }).catch(() => undefined);
   }
 
   mount(el: HTMLElement): void {
     this.term.open(el);
+    // A picture on the clipboard (a print) has no text: hand Claude Code its own ^V, which reads the image.
+    el.addEventListener(
+      "paste",
+      (e) => {
+        const cd = e.clipboardData;
+        if (!cd || cd.getData("text/plain")) return;
+        if ([...cd.items].some((i) => i.type.startsWith("image/"))) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          this.send("\x16");
+        }
+      },
+      true,
+    );
+    // Right click: copy the selection, or paste when nothing is selected (like Windows Terminal).
+    el.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      if (this.term.hasSelection()) {
+        void navigator.clipboard.writeText(this.term.getSelection()).catch(() => undefined);
+        this.term.clearSelection();
+      } else {
+        void navigator.clipboard
+          .readText()
+          .then((t) => (t ? this.term.paste(t) : this.send("\x16")))
+          .catch(() => this.send("\x16"));
+      }
+    });
     this.fitNow();
     this.ro = new ResizeObserver(() => {
       clearTimeout(this.resizeT);
