@@ -1,41 +1,35 @@
-//! Proof of every clock-in: a picture of the Batida Online page right after "Bater Ponto", with a
-//! band below it stamped with the date, time, result and the PC's name. Saved in
-//! Pictures\IlhaBox\Ponto and never deleted by the app.
+//! Proof of every clock-in: a print of the whole screen right after "Bater Ponto", like Win+PrtSc,
+//! with the Batida Online answer in front and the Windows clock (date and time) in the taskbar.
+//! Nothing is drawn on the picture; the details go only into the file name and the PNG's text
+//! fields. Saved in Pictures\IlhaBox\ponto and never deleted by the app.
 
 use std::path::PathBuf;
-use windows::core::w;
-use windows::Win32::Foundation::{COLORREF, HWND, RECT};
+use std::thread;
+use std::time::Duration;
+use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Gdi::{
-    BitBlt, CreateCompatibleDC, CreateDIBSection, CreateFontW, CreateSolidBrush, DeleteDC, DeleteObject, DrawTextW, FillRect, GetDC, ReleaseDC, SelectObject, SetBkMode,
-    SetTextColor, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, DIB_RGB_COLORS, DT_END_ELLIPSIS, DT_LEFT,
-    DT_NOPREFIX, DT_SINGLELINE, DT_TOP, FF_DONTCARE, FW_NORMAL, FW_SEMIBOLD, HGDIOBJ, OUT_DEFAULT_PRECIS, SRCCOPY, TRANSPARENT,
+    BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, GetMonitorInfoW, MonitorFromWindow, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER,
+    BI_RGB, DIB_RGB_COLORS, HGDIOBJ, MONITORINFO, MONITOR_DEFAULTTONEAREST, SRCCOPY,
 };
-use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
 use windows::Win32::System::SystemInformation::GetLocalTime;
-use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
-
-const BAND: i32 = 92;
+use windows::Win32::UI::WindowsAndMessaging::{SetForegroundWindow, ShowWindow, SW_SHOWNORMAL};
 
 pub fn folder() -> PathBuf {
     std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default().join(r"Pictures\IlhaBox\ponto")
 }
 
-fn text(s: &str) -> Vec<u16> {
-    s.encode_utf16().collect()
-}
-
-/// Window picture plus the stamp, as top-down BGRA.
-unsafe fn shoot(hwnd: HWND, lines: [&str; 2]) -> Option<(u32, u32, Vec<u8>)> {
-    let mut r = RECT::default();
-    GetWindowRect(hwnd, &mut r).ok()?;
-    let (w, h) = (r.right - r.left, r.bottom - r.top);
-    if w < 50 || h < 50 {
+/// The whole monitor the browser is on, taskbar clock included, as top-down BGRA.
+unsafe fn shoot(hwnd: HWND) -> Option<(u32, u32, Vec<u8>)> {
+    let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    if !GetMonitorInfoW(mon, &mut mi).as_bool() {
         return None;
     }
-    let total = h + BAND;
+    let r = mi.rcMonitor;
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
     let screen = GetDC(None);
     let mem = CreateCompatibleDC(Some(screen));
-    let bmi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: 40, biWidth: w, biHeight: -total, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
+    let bmi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: 40, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
     let mut bits = std::ptr::null_mut();
     let Ok(bmp) = CreateDIBSection(Some(mem), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) else {
         let _ = DeleteDC(mem);
@@ -43,54 +37,25 @@ unsafe fn shoot(hwnd: HWND, lines: [&str; 2]) -> Option<(u32, u32, Vec<u8>)> {
         return None;
     };
     let old = SelectObject(mem, HGDIOBJ(bmp.0));
-    // PW_RENDERFULLCONTENT: Chromium draws itself even when covered by another window.
-    let printed = PrintWindow(hwnd, mem, PRINT_WINDOW_FLAGS(2)).as_bool();
-    let page = std::slice::from_raw_parts(bits as *const u8, (w * h * 4) as usize);
-    let black = page.chunks_exact(4).step_by(97).filter(|p| p[0] < 8 && p[1] < 8 && p[2] < 8).count() * 100 / (page.len() / 4 / 97).max(1);
-    // Some GPU setups hand back a black window: then copy what is on the screen.
-    if !printed || black > 95 {
-        let _ = BitBlt(mem, 0, 0, w, h, Some(screen), r.left, r.top, SRCCOPY);
-    }
-
-    let band = RECT { left: 0, top: h, right: w, bottom: total };
-    let bg = CreateSolidBrush(COLORREF(0x0020_1A14));
-    FillRect(mem, &band, bg);
-    let _ = DeleteObject(HGDIOBJ(bg.0));
-    SetBkMode(mem, TRANSPARENT);
-    let font = |size: i32, weight: i32| CreateFontW(size, 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, FF_DONTCARE.0 as u32, w!("Segoe UI"));
-    let big = font(34, FW_SEMIBOLD.0 as i32);
-    let small = font(22, FW_NORMAL.0 as i32);
-    let flags = DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS;
-    let prev = SelectObject(mem, HGDIOBJ(big.0));
-    SetTextColor(mem, COLORREF(0x00FF_FFFF));
-    let mut t1 = text(lines[0]);
-    let mut r1 = RECT { left: 18, top: h + 10, right: w - 18, bottom: h + 52 };
-    DrawTextW(mem, &mut t1, &mut r1, flags);
-    SelectObject(mem, HGDIOBJ(small.0));
-    SetTextColor(mem, COLORREF(0x00D0_D0D0));
-    let mut t2 = text(lines[1]);
-    let mut r2 = RECT { left: 18, top: h + 54, right: w - 18, bottom: total - 6 };
-    DrawTextW(mem, &mut t2, &mut r2, flags);
-    SelectObject(mem, prev);
-    let _ = DeleteObject(HGDIOBJ(big.0));
-    let _ = DeleteObject(HGDIOBJ(small.0));
-
-    let len = (w * total * 4) as usize;
-    let pixels = std::slice::from_raw_parts(bits as *const u8, len).to_vec();
+    let ok = BitBlt(mem, 0, 0, w, h, Some(screen), r.left, r.top, SRCCOPY).is_ok();
+    let pixels = ok.then(|| std::slice::from_raw_parts(bits as *const u8, (w * h * 4) as usize).to_vec());
     SelectObject(mem, old);
     let _ = DeleteObject(HGDIOBJ(bmp.0));
     let _ = DeleteDC(mem);
     ReleaseDC(None, screen);
-    Some((w as u32, total as u32, pixels))
+    Some((w as u32, h as u32, pixels?))
 }
 
-fn png(w: u32, h: u32, bgra: &[u8]) -> Option<Vec<u8>> {
+fn png(w: u32, h: u32, bgra: &[u8], notes: &[(&str, String)]) -> Option<Vec<u8>> {
     let rgb: Vec<u8> = bgra.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect();
     let mut out = Vec::new();
     {
         let mut enc = png::Encoder::new(&mut out, w, h);
         enc.set_color(png::ColorType::Rgb);
         enc.set_depth(png::BitDepth::Eight);
+        for (k, v) in notes {
+            let _ = enc.add_itxt_chunk(k.to_string(), v.clone());
+        }
         let mut wr = enc.write_header().ok()?;
         wr.write_image_data(&rgb).ok()?;
     }
@@ -99,13 +64,21 @@ fn png(w: u32, h: u32, bgra: &[u8]) -> Option<Vec<u8>> {
 
 /// Saves the proof; returns its path. `status` goes into the file name ("registrado", "erro", "sem resposta").
 pub fn save(hwnd: HWND, status: &str, answer: &str) -> Option<PathBuf> {
+    unsafe {
+        let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
+        let _ = SetForegroundWindow(hwnd);
+    }
+    thread::sleep(Duration::from_millis(350));
     let t = unsafe { GetLocalTime() };
-    let quando = format!("{:02}/{:02}/{:04} às {:02}:{:02}:{:02}", t.wDay, t.wMonth, t.wYear, t.wHour, t.wMinute, t.wSecond);
-    let pc = std::env::var("COMPUTERNAME").unwrap_or_default();
-    let l1 = if status == "teste" { format!("TESTE · nenhum ponto foi batido · {quando}") } else { format!("Ponto batido em {quando} · {status}") };
-    let l2 = format!("Resposta da Ahgora: {} · PC {pc} · IlhaBox", if answer.is_empty() { "(nenhuma)" } else { answer });
-    let (w, h, px) = unsafe { shoot(hwnd, [&l1, &l2]) }?;
-    let bytes = png(w, h, &px)?;
+    let (w, h, px) = unsafe { shoot(hwnd) }?;
+    let quando = format!("{:02}/{:02}/{:04} {:02}:{:02}:{:02}", t.wDay, t.wMonth, t.wYear, t.wHour, t.wMinute, t.wSecond);
+    let notes = [
+        ("Title", if status == "teste" { "Teste do comprovante (nenhum ponto foi batido)".to_string() } else { format!("Ponto: {status}") }),
+        ("Creation Time", quando),
+        ("Comment", format!("Resposta da Ahgora: {}", if answer.is_empty() { "(nenhuma)" } else { answer })),
+        ("Source", format!("IlhaBox no PC {}", std::env::var("COMPUTERNAME").unwrap_or_default())),
+    ];
+    let bytes = png(w, h, &px, &notes)?;
     let dir = folder();
     std::fs::create_dir_all(&dir).ok()?;
     let path = free(&dir, &name(t.wHour, t.wMinute, t.wDay, t.wMonth, t.wYear, status));
