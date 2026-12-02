@@ -275,16 +275,19 @@ fn ctrl_w() {
     }
 }
 
-fn finish(ok: bool, msg: String) -> Result<Value, String> {
-    diag::log(&format!("ponto: {msg}"));
+fn finish(ok: bool, msg: String, proof: Option<PathBuf>) -> Result<Value, String> {
+    let proof = proof.map(|p| p.display().to_string());
+    diag::log(&format!("ponto: {msg} (comprovante: {})", proof.as_deref().unwrap_or("não salvo")));
     if ok {
-        let v = json!({ "em": pc::now_ms(), "msg": msg });
+        let v = json!({ "em": pc::now_ms(), "msg": msg, "comprovante": proof });
         if let Some(f) = file("ponto.json") {
             let _ = std::fs::write(f, v.to_string());
         }
         *LAST.lock() = Some(v);
         publish();
-        Ok(json!({ "msg": msg }))
+        Ok(json!({ "msg": msg, "comprovante": proof }))
+    } else if proof.is_some() {
+        Err(format!("{msg} (print salvo em Imagens\\IlhaBox\\Ponto)"))
     } else {
         Err(msg)
     }
@@ -337,14 +340,17 @@ pub fn punch() -> Result<Value, String> {
         answer = texts(&ua, &f.doc).into_iter().filter(|t| !before.contains(t) && t.chars().count() > 3).collect();
     }
     if answer.is_empty() {
-        return finish(false, "Apertei Bater Ponto, mas a página não respondeu; confira na aba que ficou aberta".into());
+        let proof = crate::comprovante::save(f.hwnd, "sem resposta", "");
+        return finish(false, "Apertei Bater Ponto, mas a página não respondeu; confira na aba que ficou aberta".into(), proof);
     }
     let msg: String = answer.join(" · ").chars().take(160).collect();
     let lower = msg.to_lowercase();
     let bad = ["erro", "inválid", "invalid", "incorret", "falh", "não foi", "nao foi", "bloquead"].iter().any(|k| lower.contains(k));
+    thread::sleep(Duration::from_millis(400));
+    let proof = crate::comprovante::save(f.hwnd, if bad { "erro" } else { "registrado" }, &msg);
     if !bad && unsafe { GetForegroundWindow() } == f.hwnd {
         thread::sleep(Duration::from_millis(1500));
         ctrl_w();
     }
-    finish(!bad, msg)
+    finish(!bad, msg, proof)
 }

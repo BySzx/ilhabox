@@ -70,8 +70,8 @@ export function Atalhos(): JSX.Element {
     if (punching()) return;
     setPunching(true);
     note("Batendo o ponto…");
-    void cmd<{ msg: string }>("bater_ponto")
-      .then((r) => note(r.msg), feedback)
+    void cmd<{ msg: string; comprovante?: string }>("bater_ponto")
+      .then((r) => note(r.comprovante ? `${r.msg} · comprovante salvo no PC` : r.msg), feedback)
       .finally(() => setPunching(false));
   };
   const lastPunch = () => {

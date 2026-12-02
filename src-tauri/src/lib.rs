@@ -15,6 +15,7 @@ mod bus;
 mod clima;
 mod clima_fontes;
 mod cmd;
+mod comprovante;
 mod config;
 mod diag;
 mod fast;
