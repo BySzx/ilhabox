@@ -135,7 +135,7 @@ export const [loaded, setLoaded] = createSignal(false);
 
 export type Cond = "sol" | "parcial" | "nublado" | "neblina" | "chuva" | "tempestade";
 export type Clima = {
-  erro?: string; buscando?: string; falha?: string; local?: string; origem?: "manual" | "windows" | "internet";
+  erro?: string; buscando?: string; falha?: string; tentativa?: { em: number; proxima: number }; local?: string; origem?: "manual" | "windows" | "internet";
   temp?: number; sensacao?: number | null; umidade?: number | null; vento?: number | null; min?: number; max?: number;
   cond?: Cond; dia?: boolean; chuva?: number; mm?: number; diferenca?: number;
   previsto?: number | null; horas?: { t: number; temp: number; mm: number }[]; em?: number;

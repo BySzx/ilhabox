@@ -57,6 +57,7 @@ export function Ajustes(): JSX.Element {
   const addAtalho = () =>
     edit(() => setDraft("atalhos", (l) => [...l, { id: `a${Date.now().toString(36)}`, nome: "Novo atalho", tipo: "texto", valor: "", colar: true, cor: "#60a5fa" }]));
   const [diag, setDiag] = createSignal("");
+  const [climaDiag, setClimaDiag] = createSignal("");
   const [matricula, setMatricula] = createSignal("");
   const [senha, setSenha] = createSignal("");
   const [printMsg, setPrintMsg] = createSignal("");
@@ -544,6 +545,19 @@ export function Ajustes(): JSX.Element {
               )}
             </For>
           </div>
+          <div class="row">
+            <button class="btn ghost sm" onClick={() => void cmd<{ texto: string }>("clima_diag").then((r) => setClimaDiag(r.texto), (e: Error) => setClimaDiag(e.message))}>
+              Diagnóstico do clima
+            </button>
+            <Show when={climaDiag()}>
+              <button class="btn ghost sm" onClick={() => void navigator.clipboard.writeText(climaDiag())}>
+                Copiar
+              </button>
+            </Show>
+          </div>
+          <Show when={climaDiag()}>
+            <pre class="diag">{climaDiag()}</pre>
+          </Show>
         </section>
 
         <section class="box">

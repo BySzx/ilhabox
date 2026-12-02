@@ -128,6 +128,10 @@ pub fn run(app: &AppHandle, name: &str, args: Value) -> Result<Value, String> {
         "visualizador" => audio::want_visualizer(),
         "volume" => sys::set_volume(args.get("nivel").and_then(Value::as_f64), args.get("mudo").and_then(Value::as_bool)),
         "mouse_diag" => adb::mouse_diag().map(|t| json!({ "texto": t })),
+        "clima_diag" => {
+            use tauri::Manager;
+            app.path().app_config_dir().map(|d| json!({ "texto": clima::diagnosis(&d) })).map_err(|e| e.to_string())
+        }
         "ponto_salvar" => ponto::save(&str_arg(&args, "matricula"), &str_arg(&args, "senha")),
         "ponto_apagar" => ponto::forget(),
         "ponto_status" => Ok(ponto::status()),

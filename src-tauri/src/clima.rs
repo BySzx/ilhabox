@@ -10,8 +10,8 @@ use crate::{bus, config, diag, pc};
 use parking_lot::Mutex;
 use reqwest::Client;
 use serde_json::{json, Value};
-use std::sync::mpsc::{channel, Sender};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -28,7 +28,14 @@ struct Place {
     origem: &'static str,
 }
 
-static KICK: OnceLock<Sender<()>> = OnceLock::new();
+static KICK: Mutex<Option<Sender<()>>> = Mutex::new(None);
+/// Scheduler state, for the watchdog, the phone ("última tentativa") and the diagnosis.
+static BEAT: AtomicI64 = AtomicI64::new(0);
+static LAST_TRY: AtomicI64 = AtomicI64::new(0);
+static LAST_OK: AtomicI64 = AtomicI64::new(0);
+static NEXT: AtomicI64 = AtomicI64::new(0);
+static GEN: AtomicU64 = AtomicU64::new(0);
+static LAST_ERR: Mutex<String> = Mutex::new(String::new());
 static AUTO: Mutex<Option<(Place, i64)>> = Mutex::new(None);
 
 fn new_client() -> Client {
@@ -51,7 +58,7 @@ async fn get(url: &str) -> Option<Value> {
 }
 
 pub fn refresh() {
-    if let Some(k) = KICK.get() {
+    if let Some(k) = KICK.lock().as_ref() {
         let _ = k.send(());
     }
 }
@@ -78,56 +85,132 @@ fn show(v: Value) {
         let _ = std::fs::write(f, v.to_string());
     }
     *GOOD.lock() = Some(v.clone());
-    bus::keep("clima", v);
+    LAST_ERR.lock().clear();
+    bus::keep("clima", with_try(v));
+}
+
+/// When the last attempt was and when the next one is, so a stale screen says it is still trying.
+fn with_try(mut v: Value) -> Value {
+    v["tentativa"] = json!({ "em": LAST_TRY.load(Ordering::Relaxed), "proxima": NEXT.load(Ordering::Relaxed) });
+    v
 }
 
 /// Nothing new: the last good weather stays on screen with a note, instead of an error.
 fn fail(msg: &str) {
     SHOWN.store(true, Ordering::Relaxed);
     diag::log(&format!("clima: {msg}"));
-    match GOOD.lock().clone() {
+    *LAST_ERR.lock() = msg.to_string();
+    let good = GOOD.lock().clone();
+    match good {
         Some(mut v) => {
             v["falha"] = json!(msg);
-            bus::keep("clima", v);
+            bus::keep("clima", with_try(v));
         }
         None => bus::keep("clima", json!({ "erro": msg })),
     }
 }
 
 /// Checks the wall clock every 30 s (a sleeping or locked PC doesn't stretch the 15 min) and runs
-/// each round on its own small runtime with a hard time limit, so one stuck request can never stop
-/// the weather from updating again. A round with no answer (PC just turned on, network not up yet)
-/// is retried in 30 s, 1, 2 and then every 5 min until one works.
+/// each round on its own small runtime with a hard time limit. A round with no answer (PC just
+/// turned on, network not up yet) is retried in 30 s, 1, 2 and then every 5 min until one works.
+/// A watchdog starts a new scheduler if the current one stops ticking for any reason.
 pub fn spawn(dir: &Path) {
     let file = dir.join("clima.json");
     if let Some(v) = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
+        LAST_OK.store(v["em"].as_i64().unwrap_or(0), Ordering::Relaxed);
         *GOOD.lock() = Some(v.clone());
         SHOWN.store(true, Ordering::Relaxed);
         bus::keep("clima", v);
     }
     let _ = FILE.set(file);
-    let (tx, rx) = channel();
-    let _ = KICK.set(tx);
-    std::thread::spawn(move || {
-        const RETRY_S: [i64; 4] = [30, 60, 120, 300];
-        let mut due = 0i64;
-        let mut misses = 0usize;
-        let mut kicked = false;
-        loop {
-            if kicked || pc::now_ms() >= due {
-                while rx.try_recv().is_ok() {}
-                let started = pc::now_ms();
-                if round() {
-                    misses = 0;
-                    due = started + EVERY_MS;
-                } else {
-                    due = pc::now_ms() + RETRY_S[misses.min(RETRY_S.len() - 1)] * 1000;
-                    misses += 1;
-                }
-            }
-            kicked = rx.recv_timeout(Duration::from_secs(30)).is_ok();
+    start_scheduler();
+    std::thread::spawn(|| loop {
+        std::thread::sleep(Duration::from_secs(60));
+        let quiet = pc::now_ms() - BEAT.load(Ordering::Relaxed);
+        if quiet > ROUND_MAX.as_millis() as i64 + 90_000 {
+            diag::log(&format!("clima: agendador parado há {} s (etapa: {}); começando outro", quiet / 1000, *STEP.lock()));
+            start_scheduler();
         }
     });
+}
+
+fn start_scheduler() {
+    let gen = GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let (tx, rx) = channel();
+    *KICK.lock() = Some(tx);
+    BEAT.store(pc::now_ms(), Ordering::Relaxed);
+    std::thread::spawn(move || scheduler(gen, rx));
+}
+
+fn scheduler(gen: u64, rx: Receiver<()>) {
+    const RETRY_S: [i64; 4] = [30, 60, 120, 300];
+    let mut due = 0i64;
+    let mut misses = 0usize;
+    let mut kicked = false;
+    while GEN.load(Ordering::SeqCst) == gen {
+        BEAT.store(pc::now_ms(), Ordering::Relaxed);
+        if kicked || pc::now_ms() >= due {
+            while rx.try_recv().is_ok() {}
+            let started = pc::now_ms();
+            LAST_TRY.store(started, Ordering::Relaxed);
+            let ok = round();
+            if GEN.load(Ordering::SeqCst) != gen {
+                return;
+            }
+            if ok {
+                misses = 0;
+                LAST_OK.store(started, Ordering::Relaxed);
+                due = started + EVERY_MS;
+            } else {
+                due = pc::now_ms() + RETRY_S[misses.min(RETRY_S.len() - 1)] * 1000;
+                misses += 1;
+            }
+            NEXT.store(due, Ordering::Relaxed);
+            BEAT.store(pc::now_ms(), Ordering::Relaxed);
+            if let Some(v) = GOOD.lock().clone() {
+                let mut v = with_try(v);
+                if !ok {
+                    v["falha"] = json!(LAST_ERR.lock().clone());
+                }
+                bus::keep("clima", v);
+            }
+        }
+        kicked = match rx.recv_timeout(Duration::from_secs(30)) {
+            Ok(()) => true,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => false,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+        };
+    }
+}
+
+/// What the weather scheduler is doing, plus its recent lines from the journal.
+pub fn diagnosis(dir: &Path) -> String {
+    let now = pc::now_ms();
+    let ago = |t: i64| if t <= 0 { "nunca".to_string() } else { format!("há {} min {} s", (now - t) / 60_000, (now - t) / 1000 % 60) };
+    let next = NEXT.load(Ordering::Relaxed);
+    let mut out = format!(
+        "agendador nº {} · último sinal {} · etapa: {}\núltima tentativa {} · último sucesso {} · próxima em {}\núltimo erro: {}\n\n",
+        GEN.load(Ordering::Relaxed),
+        ago(BEAT.load(Ordering::Relaxed)),
+        *STEP.lock(),
+        ago(LAST_TRY.load(Ordering::Relaxed)),
+        ago(LAST_OK.load(Ordering::Relaxed)),
+        if next > now { format!("{} s", (next - now) / 1000) } else { "agora".into() },
+        LAST_ERR.lock().as_str(),
+    );
+    let mut lines: Vec<String> = Vec::new();
+    for f in ["diag.old.log", "diag.log"] {
+        if let Ok(t) = std::fs::read_to_string(dir.join(f)) {
+            lines.extend(t.lines().filter(|l| l.contains("clima")).map(str::to_string));
+        }
+    }
+    let start = lines.len().saturating_sub(40);
+    for l in &lines[start..] {
+        let (ms, rest) = l.split_once(' ').unwrap_or(("", l));
+        let when = ms.parse::<i64>().map(|t| format!("{:>4} min atrás", (now - t) / 60_000)).unwrap_or_default();
+        out.push_str(&format!("{when} {}\n", rest.split_once(' ').map(|(_, r)| r).unwrap_or(rest)));
+    }
+    out
 }
 
 /// True when this round put fresh weather on screen.

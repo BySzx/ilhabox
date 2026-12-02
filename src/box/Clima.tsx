@@ -45,6 +45,15 @@ const ageMin = () => {
   const em = clima()?.em;
   return em ? Math.max(0, Math.round((now() - em) / 60000)) : null;
 };
+/** Only when the screen is stale: when the PC last tried and when it tries again. */
+const tryNote = () => {
+  const t = clima()?.tentativa;
+  const age = ageMin();
+  if (!t?.em || age == null || age < 20) return "";
+  const last = Math.max(0, Math.round((now() - t.em) / 60000));
+  const next = t.proxima > now() ? ` · tenta de novo às ${hour(t.proxima)}` : "";
+  return ` · última tentativa ${last < 1 ? "agora" : `há ${last} min`}${next}`;
+};
 const ago = (m: number) => (m < 60 ? `há ${m} min` : `há ${Math.floor(m / 60)} h${m % 60 >= 10 ? ` ${m % 60} min` : ""}`);
 type Aviso = { evento: string; grau: string; ate: number | null; texto: string };
 
@@ -217,6 +226,7 @@ function ClimaSheet(p: { close: () => void }): JSX.Element {
             <span class="dim">
               {(c().fontes ?? []).filter((f) => f.ok).length} de {(c().fontes ?? []).length} fontes responderam · modelos {trust()} (diferença de {c().diferenca}°)
               {ageMin() != null ? ` · atualizado ${ago(ageMin()!)}` : ""}
+              {tryNote()}
             </span>
             <div class="wx-chips">
               <For each={c().fontes ?? []}>
