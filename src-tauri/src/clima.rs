@@ -267,6 +267,8 @@ async fn run() -> bool {
     let jobs = urls.map(|u| tokio::spawn(async move { get(&u).await }));
     let cptec_job = tokio::spawn(text_owned(fontes::cptec_url(lat, lon)));
     let station_job = tokio::spawn(measured(lat, lon, clock));
+    let metar_url = format!("https://aviationweather.gov/api/data/metar?bbox={:.3},{:.3},{:.3},{:.3}&format=json", lat - 0.4, lon - 0.4, lat + 0.4, lon + 0.4);
+    let metar_job = tokio::spawn(async move { get(&metar_url).await.and_then(|v| fontes::metar(&v, (lat, lon), 40.0, clock)) });
     let alerts_job = tokio::spawn(alerts(lat, lon, city(&place.nome), clock.now));
     let (week_url, air_url) = (fontes::week_url(lat, lon), fontes::air_url(lat, lon));
     let week_job = tokio::spawn(async move { get(&week_url).await });
@@ -313,11 +315,15 @@ async fn run() -> bool {
         true
     };
     let waiting = |nome: &str| json!({ "nome": nome, "ok": false, "esperando": true });
-    let mut ok = publish(None, &[], &[status.clone(), vec![waiting("INMET estação"), waiting("INMET avisos")]].concat());
+    let mut ok = publish(None, &[], &[status.clone(), vec![waiting("Aeroporto (METAR)"), waiting("INMET estação"), waiting("INMET avisos")]].concat());
 
-    step("lendo a estação do INMET");
-    let measured = station_job.await.ok().flatten();
-    status.push(json!({ "nome": "INMET estação", "ok": measured.is_some() }));
+    step("lendo as medições (aeroporto e estação do INMET)");
+    let airport = metar_job.await.ok().flatten();
+    let station = station_job.await.ok().flatten();
+    status.push(json!({ "nome": "Aeroporto (METAR)", "ok": airport.is_some(), "temp": airport.as_ref().map(|m| m.temp) }));
+    status.push(json!({ "nome": "INMET estação", "ok": station.is_some(), "temp": station.as_ref().map(|m| m.temp) }));
+    // The closest real measurement wins; models only fill in what nobody measured.
+    let measured = [airport, station].into_iter().flatten().min_by(|a, b| a.km.total_cmp(&b.km));
     ok |= publish(measured.as_ref(), &[], &[status.clone(), vec![waiting("INMET avisos")]].concat());
 
     step("lendo os avisos do INMET");

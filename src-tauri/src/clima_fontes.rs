@@ -380,6 +380,39 @@ pub fn nearest(list: &[Station], at: (f64, f64), max_km: f64) -> Option<(&Statio
     list.iter().map(|s| (s, km(at, (s.lat, s.lon)))).filter(|(_, d)| *d <= max_km).min_by(|a, b| a.1.total_cmp(&b.1))
 }
 
+/// Relative humidity from temperature and dew point (Magnus formula), in %.
+fn humidity(t: f64, dew: f64) -> f64 {
+    let g = |x: f64| (17.62 * x) / (243.12 + x);
+    (100.0 * (g(dew) - g(t)).exp()).clamp(0.0, 100.0)
+}
+
+/// Nearest fresh airport observation (METAR) within `max_km`, from aviationweather.gov
+/// `/api/data/metar?bbox=...&format=json`. Airports measure every hour, at the airport itself.
+pub fn metar(v: &Value, at: (f64, f64), max_km: f64, clock: Clock) -> Option<Measured> {
+    v.as_array()?
+        .iter()
+        .filter_map(|o| {
+            let temp = num(&o["temp"])?;
+            let em = o["obsTime"].as_i64()? * 1000;
+            let d = km(at, (num(&o["lat"])?, num(&o["lon"])?));
+            (d <= max_km && clock.now - em < 2 * HOUR).then_some((o, temp, em, d))
+        })
+        .min_by(|a, b| a.3.total_cmp(&b.3))
+        .map(|(o, temp, em, d)| {
+            let icao = o["icaoId"].as_str().unwrap_or("?");
+            let name = o["name"].as_str().unwrap_or("").split(',').next().unwrap_or("").trim().replace(" Arpt", "").replace(" Intl", "");
+            Measured {
+                estacao: if name.is_empty() { format!("aeroporto {icao}") } else { format!("aeroporto {name} ({icao})") },
+                km: d,
+                temp,
+                umidade: num(&o["dewp"]).map(|dew| humidity(temp, dew).round()),
+                vento: num(&o["wspd"]).map(|kt| (kt * 1.852).round()),
+                chuva: None,
+                em,
+            }
+        })
+}
+
 /// Latest hourly record with a temperature, from apitempo /estacao/{start}/{end}/{code}. Hours are UTC.
 pub fn inmet_measured(v: &Value, st: &Station, dist: f64, clock: Clock) -> Option<Measured> {
     let rows = v.as_array()?;
@@ -498,18 +531,23 @@ pub fn merge(all: &[Reading], measured: Option<&Measured>, alerts: &[Alert], clo
     let temps: Vec<f64> = all.iter().filter_map(|r| r.agora).collect();
     let spread = if temps.is_empty() { 0.0 } else { temps.iter().copied().fold(f64::MIN, f64::max) - temps.iter().copied().fold(f64::MAX, f64::min) };
 
+    let forecast_now = med(&|r| r.agora);
+    // The models are off by as much as the measurement says now; that error fades over the next hours.
+    let bias = match (measured, forecast_now) {
+        (Some(m), Some(f)) => m.temp - f,
+        _ => 0.0,
+    };
     let first = (clock.now / HOUR + 1) * HOUR;
     let horas: Vec<Value> = (0..12)
         .map(|k| first + k * HOUR)
         .filter_map(|t| {
             let at = |r: &Reading| r.horas.iter().find(|h| h.0 == t).copied();
-            let temp = median(all.iter().filter_map(|r| at(r).map(|h| h.1)).collect())?;
+            let temp = median(all.iter().filter_map(|r| at(r).map(|h| h.1)).collect())? + bias * (-((t - clock.now) as f64 / HOUR as f64) / 4.0).exp();
             let mm = median(all.iter().filter_map(|r| at(r).map(|h| h.2)).collect()).unwrap_or(0.0);
             Some(json!({ "t": t, "temp": round1(temp), "mm": round1(mm) }))
         })
         .collect();
 
-    let forecast_now = med(&|r| r.agora);
     let now_temp = measured.map(|m| m.temp).or(forecast_now);
     let with_measured = |f: Option<f64>, m: Option<f64>| m.or(f).map(f64::round);
     let dia_votes: Vec<bool> = all.iter().filter(|r| r.agora.is_some()).map(|r| r.dia).collect();
@@ -546,6 +584,18 @@ mod tests {
         assert_eq!(iso_ms("2026-11-25"), Some(1_795_564_800_000));
         assert_eq!(ymd(1_795_608_000_000), "2026-11-25");
         assert_eq!(ymd(951_782_400_000), "2000-02-29");
+    }
+
+    #[test]
+    fn aeroporto() {
+        let v: Value = serde_json::from_str(r#"[{"icaoId":"SBMG","name":"Maringa/Silvio Name Junior Arpt, PR, BR","lat":-23.479,"lon":-52.012,"obsTime":1796244000,"temp":22,"dewp":19,"wspd":6},{"icaoId":"SBLO","name":"Londrina Arpt, PR, BR","lat":-23.333,"lon":-51.13,"obsTime":1796244000,"temp":24,"dewp":18,"wspd":4}]"#).unwrap();
+        let clock = Clock { now: 1_796_244_000_000 + 20 * 60_000, day: 0 };
+        let m = metar(&v, (-23.42, -51.93), 40.0, clock).unwrap();
+        assert_eq!(m.temp, 22.0);
+        assert!(m.estacao.contains("SBMG") && m.estacao.contains("Maringa/Silvio Name Junior"));
+        assert_eq!(m.umidade, Some(83.0));
+        assert_eq!(m.vento, Some(11.0));
+        assert!(metar(&v, (-23.42, -51.93), 40.0, Clock { now: clock.now + 3 * HOUR, day: 0 }).is_none());
     }
 
     #[test]
