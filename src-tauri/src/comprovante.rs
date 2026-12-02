@@ -12,7 +12,7 @@ use windows::Win32::Graphics::Gdi::{
     BI_RGB, DIB_RGB_COLORS, HGDIOBJ, MONITORINFO, MONITOR_DEFAULTTONEAREST, SRCCOPY,
 };
 use windows::Win32::System::SystemInformation::GetLocalTime;
-use windows::Win32::UI::WindowsAndMessaging::{SetForegroundWindow, ShowWindow, SW_SHOWNORMAL};
+use windows::Win32::UI::WindowsAndMessaging::{IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE};
 
 pub fn folder() -> PathBuf {
     std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default().join(r"Pictures\IlhaBox\ponto")
@@ -65,7 +65,10 @@ fn png(w: u32, h: u32, bgra: &[u8], notes: &[(&str, String)]) -> Option<Vec<u8>>
 /// Saves the proof; returns its path. `status` goes into the file name ("registrado", "erro", "sem resposta").
 pub fn save(hwnd: HWND, status: &str, answer: &str) -> Option<PathBuf> {
     unsafe {
-        let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
+        // Only a minimized browser is restored; a maximized one stays as it is.
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
         let _ = SetForegroundWindow(hwnd);
     }
     thread::sleep(Duration::from_millis(350));
