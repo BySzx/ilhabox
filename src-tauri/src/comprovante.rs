@@ -102,7 +102,7 @@ pub fn save(hwnd: HWND, status: &str, answer: &str) -> Option<PathBuf> {
     let t = unsafe { GetLocalTime() };
     let quando = format!("{:02}/{:02}/{:04} às {:02}:{:02}:{:02}", t.wDay, t.wMonth, t.wYear, t.wHour, t.wMinute, t.wSecond);
     let pc = std::env::var("COMPUTERNAME").unwrap_or_default();
-    let l1 = format!("Ponto batido em {quando} · {status}");
+    let l1 = if status == "teste" { format!("TESTE · nenhum ponto foi batido · {quando}") } else { format!("Ponto batido em {quando} · {status}") };
     let l2 = format!("Resposta da Ahgora: {} · PC {pc} · IlhaBox", if answer.is_empty() { "(nenhuma)" } else { answer });
     let (w, h, px) = unsafe { shoot(hwnd, [&l1, &l2]) }?;
     let bytes = png(w, h, &px)?;
@@ -156,5 +156,6 @@ mod tests {
         assert_eq!(name(13, 5, 2, 12, 2026, "registrado"), "Tarde-13h05-02-12-26");
         assert_eq!(name(18, 2, 2, 12, 2026, "erro"), "Noite-18h02-02-12-26-ERRO");
         assert_eq!(name(7, 59, 3, 1, 2027, "sem resposta"), "Manha-07h59-03-01-27-SEM-RESPOSTA");
+        assert_eq!(name(8, 39, 2, 12, 2026, "teste"), "Manha-08h39-02-12-26-TESTE");
     }
 }

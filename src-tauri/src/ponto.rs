@@ -293,18 +293,13 @@ fn finish(ok: bool, msg: String, proof: Option<PathBuf>) -> Result<Value, String
     }
 }
 
-/// One clock-in. Blocks for up to ~25 s.
-pub fn punch() -> Result<Value, String> {
-    let (matricula, senha) = read().map_err(|e| format!("Ponto: {e} (Ajustes › Ponto, no PC)"))?;
-    let ext = find_extension().ok_or("Não achei a extensão Batida Online da Ahgora no Brave, Chrome ou Edge")?;
-    let ua = watch::automation().ok_or("UI Automation indisponível")?;
-
-    // Already open (a tab left from before)? Use it; else open the extension page.
+/// The Batida Online page: a tab already open, else the extension page opened in its browser.
+fn open_form(ua: &IUIAutomation, ext: &Ext) -> Result<Form, String> {
     let find = |all_windows: bool| -> Option<Form> {
         let front = unsafe { GetForegroundWindow() };
         let mut list = vec![front];
         list.extend(browser_windows().into_iter().filter(|h| *h != front && (all_windows || ["batida", "ahgora", "ponto"].iter().any(|k| title(*h).contains(k)))));
-        list.into_iter().find_map(|h| form(&ua, h))
+        list.into_iter().find_map(|h| form(ua, h))
     };
     let mut f = find(false);
     if f.is_none() {
@@ -315,8 +310,29 @@ pub fn punch() -> Result<Value, String> {
             f = find(start.elapsed() > Duration::from_secs(6));
         }
     }
-    let f = f.ok_or_else(|| format!("A página da Batida Online não apareceu no {}; tente pela extensão", ext.browser))?;
+    f.ok_or_else(|| format!("A página da Batida Online não apareceu no {}; tente pela extensão", ext.browser))
+}
 
+/// A proof without clocking in: opens the page, fills nothing, presses nothing, takes the picture.
+pub fn test_proof() -> Result<Value, String> {
+    let ext = find_extension().ok_or("Não achei a extensão Batida Online da Ahgora no Brave, Chrome ou Edge")?;
+    let ua = watch::automation().ok_or("UI Automation indisponível")?;
+    let f = open_form(&ua, &ext)?;
+    thread::sleep(Duration::from_millis(800));
+    let path = crate::comprovante::save(f.hwnd, "teste", "nenhum ponto foi batido").ok_or("Não consegui salvar o print de teste")?;
+    if unsafe { GetForegroundWindow() } == f.hwnd {
+        ctrl_w();
+    }
+    let _ = Command::new("explorer.exe").arg(&path).spawn();
+    Ok(json!({ "arquivo": path.display().to_string() }))
+}
+
+/// One clock-in. Blocks for up to ~25 s.
+pub fn punch() -> Result<Value, String> {
+    let (matricula, senha) = read().map_err(|e| format!("Ponto: {e} (Ajustes › Ponto, no PC)"))?;
+    let ext = find_extension().ok_or("Não achei a extensão Batida Online da Ahgora no Brave, Chrome ou Edge")?;
+    let ua = watch::automation().ok_or("UI Automation indisponível")?;
+    let f = open_form(&ua, &ext)?;
     let before = texts(&ua, &f.doc);
     unsafe {
         let set = |e: &IUIAutomationElement, v: &str| -> Result<(), String> {

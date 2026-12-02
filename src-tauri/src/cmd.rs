@@ -115,6 +115,7 @@ pub fn run(app: &AppHandle, name: &str, args: Value) -> Result<Value, String> {
         "mixer" => audio::mixer(),
         "print_celular" => crate::print::take(),
         "ponto_comprovantes" => crate::comprovante::open_folder(),
+        "ponto_teste_print" => crate::ponto::test_proof(),
         "print_pasta" => crate::print::open_folder(),
         "agente_mensagem" => agentes::message(&str_arg(&args, "cartao"), &str_arg(&args, "texto")),
         "orquestra_abrir" => agentes::open_orquestra(),

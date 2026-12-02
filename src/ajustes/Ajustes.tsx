@@ -492,6 +492,18 @@ export function Ajustes(): JSX.Element {
             <span class="hint">
               Toda batida gera um comprovante: print da página da Ahgora com data, hora e resposta, em Imagens\IlhaBox\ponto, com nomes como Manha-08h00-02-12-26. A IlhaBox nunca apaga esses arquivos.
             </span>
+            <button
+              class="btn ghost"
+              onClick={() => {
+                setSaved("Abrindo a Batida Online para o print de teste (sem bater o ponto)…");
+                void cmd<{ arquivo: string }>("ponto_teste_print").then(
+                  (r) => setSaved(`Print de teste salvo: ${r.arquivo.split("\\").pop()}`),
+                  (e: Error) => setSaved(e.message),
+                );
+              }}
+            >
+              Ver print de teste
+            </button>
             <button class="btn ghost" onClick={() => void cmd("ponto_comprovantes").catch((e: Error) => setSaved(e.message))}>
               Abrir comprovantes
             </button>
