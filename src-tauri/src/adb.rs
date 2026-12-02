@@ -387,7 +387,7 @@ pub fn spawn(app: AppHandle, key: String) {
             if now.status == "conectado" && battery_at.is_none_or(|t| t.elapsed() > Duration::from_secs(60)) {
                 battery_at = Some(Instant::now());
                 if let Ok(out) = shell(&exe_path, &now.serial, &["dumpsys", "battery"]) {
-                    bus::keep("celular-bateria", battery(&out));
+                    bus::send("celular-bateria", battery(&out), true);
                 }
             }
             if now != last_pub {

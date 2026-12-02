@@ -78,7 +78,7 @@ pub fn save(matricula: &str, senha: &str) -> Result<Value, String> {
 
 fn publish() -> Value {
     let st = status();
-    bus::keep("ponto", st.clone());
+    bus::send("ponto", st.clone(), true);
     st
 }
 

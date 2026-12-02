@@ -71,7 +71,7 @@ fn step(s: &'static str) {
     *STEP.lock() = s;
     diag::log(&format!("clima: {s}"));
     if !SHOWN.load(Ordering::Relaxed) {
-        bus::keep("clima", json!({ "buscando": s }));
+        bus::send("clima", json!({ "buscando": s }), true);
     }
 }
 
@@ -86,7 +86,7 @@ fn show(v: Value) {
     }
     *GOOD.lock() = Some(v.clone());
     LAST_ERR.lock().clear();
-    bus::keep("clima", with_try(v));
+    bus::send("clima", with_try(v), true);
 }
 
 /// When the last attempt was and when the next one is, so a stale screen says it is still trying.
@@ -104,9 +104,9 @@ fn fail(msg: &str) {
     match good {
         Some(mut v) => {
             v["falha"] = json!(msg);
-            bus::keep("clima", with_try(v));
+            bus::send("clima", with_try(v), true);
         }
-        None => bus::keep("clima", json!({ "erro": msg })),
+        None => bus::send("clima", json!({ "erro": msg }), true),
     }
 }
 
@@ -172,7 +172,7 @@ fn scheduler(gen: u64, rx: Receiver<()>) {
                 if !ok {
                     v["falha"] = json!(LAST_ERR.lock().clone());
                 }
-                bus::keep("clima", v);
+                bus::send("clima", v, true);
             }
         }
         kicked = match rx.recv_timeout(Duration::from_secs(30)) {

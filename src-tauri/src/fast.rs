@@ -28,7 +28,7 @@ struct ServiceGuard;
 impl Drop for ServiceGuard {
     fn drop(&mut self) {
         if SERVICE.fetch_sub(1, Ordering::SeqCst) == 1 {
-            bus::keep("mouse-servico", json!({ "conectado": false }));
+            bus::send("mouse-servico", json!({ "conectado": false }), true);
         }
     }
 }
@@ -87,7 +87,7 @@ fn serve(stream: TcpStream, key: &str) -> std::io::Result<()> {
     let service = param("de") == Some("mouse");
     let _guard = service.then(|| {
         SERVICE.fetch_add(1, Ordering::SeqCst);
-        bus::keep("mouse-servico", json!({ "conectado": true }));
+        bus::send("mouse-servico", json!({ "conectado": true }), true);
         ServiceGuard
     });
     let (tx, rx) = sync_channel(256);

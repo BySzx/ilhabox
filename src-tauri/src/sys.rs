@@ -149,7 +149,7 @@ pub fn spawn() {
                 lat = ping(&mut addr);
             }
             let used = sys.used_memory();
-            bus::keep(
+            bus::send(
                 "sys",
                 json!({
                     "cpu": { "nome": cpu_name, "uso": sys.global_cpu_usage().round(), "nucleos": cores },
@@ -162,6 +162,7 @@ pub fn spawn() {
                     "microfone": mic,
                     "ligado_ha": System::uptime().ok(),
                 }),
+                true,
             );
         }
     });

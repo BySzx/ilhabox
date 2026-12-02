@@ -454,7 +454,7 @@ pub fn spawn(dir: PathBuf) {
                 if let Some((number, subject)) = from_url.or_else(|| parse_ticket(&title, &cfg.movidesk_palavra)) {
                     if number != last_ticket {
                         last_ticket = number.clone();
-                        bus::keep("ticket-aberto", json!({ "numero": number, "assunto": subject, "em": crate::pc::now_ms() }));
+                        bus::send("ticket-aberto", json!({ "numero": number, "assunto": subject, "em": crate::pc::now_ms() }), true);
                     }
                     let already = running.is_some_and(|r| r.ticket == number);
                     if !already {
