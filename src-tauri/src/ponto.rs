@@ -287,7 +287,7 @@ fn finish(ok: bool, msg: String, proof: Option<PathBuf>) -> Result<Value, String
         publish();
         Ok(json!({ "msg": msg, "comprovante": proof }))
     } else if proof.is_some() {
-        Err(format!("{msg} (print salvo em Imagens\\IlhaBox\\Ponto)"))
+        Err(format!("{msg} (print salvo em Imagens\\IlhaBox\\ponto)"))
     } else {
         Err(msg)
     }

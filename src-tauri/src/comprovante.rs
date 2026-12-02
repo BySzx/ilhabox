@@ -17,7 +17,7 @@ use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
 const BAND: i32 = 92;
 
 pub fn folder() -> PathBuf {
-    std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default().join(r"Pictures\IlhaBox\Ponto")
+    std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default().join(r"Pictures\IlhaBox\ponto")
 }
 
 fn text(s: &str) -> Vec<u16> {
@@ -108,9 +108,34 @@ pub fn save(hwnd: HWND, status: &str, answer: &str) -> Option<PathBuf> {
     let bytes = png(w, h, &px)?;
     let dir = folder();
     std::fs::create_dir_all(&dir).ok()?;
-    let path = dir.join(format!("ponto {:04}-{:02}-{:02} {:02}.{:02}.{:02} {status}.png", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond));
+    let path = free(&dir, &name(t.wHour, t.wMinute, t.wDay, t.wMonth, t.wYear, status));
     std::fs::write(&path, bytes).ok()?;
     Some(path)
+}
+
+/// "Manha-08h00-02-12-26": the user's format, with h and - where Windows forbids : and /.
+fn name(hour: u16, min: u16, day: u16, month: u16, year: u16, status: &str) -> String {
+    let period = match hour {
+        0..=11 => "Manha",
+        12..=17 => "Tarde",
+        _ => "Noite",
+    };
+    let problem = match status {
+        "registrado" => String::new(),
+        s => format!("-{}", s.to_uppercase().replace(' ', "-")),
+    };
+    format!("{period}-{hour:02}h{min:02}-{day:02}-{month:02}-{:02}{problem}", year % 100)
+}
+
+/// Never overwrites: a second print in the same minute gets " (2)".
+fn free(dir: &std::path::Path, base: &str) -> PathBuf {
+    let mut path = dir.join(format!("{base}.png"));
+    let mut n = 2;
+    while path.exists() {
+        path = dir.join(format!("{base} ({n}).png"));
+        n += 1;
+    }
+    path
 }
 
 pub fn open_folder() -> Result<serde_json::Value, String> {
@@ -120,3 +145,16 @@ pub fn open_folder() -> Result<serde_json::Value, String> {
     Ok(serde_json::json!({ "ok": true }))
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::name;
+
+    #[test]
+    fn nome_no_formato_do_usuario() {
+        assert_eq!(name(8, 0, 2, 12, 2026, "registrado"), "Manha-08h00-02-12-26");
+        assert_eq!(name(13, 5, 2, 12, 2026, "registrado"), "Tarde-13h05-02-12-26");
+        assert_eq!(name(18, 2, 2, 12, 2026, "erro"), "Noite-18h02-02-12-26-ERRO");
+        assert_eq!(name(7, 59, 3, 1, 2027, "sem resposta"), "Manha-07h59-03-01-27-SEM-RESPOSTA");
+    }
+}

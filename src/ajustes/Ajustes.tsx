@@ -490,7 +490,7 @@ export function Ajustes(): JSX.Element {
           <span class="hint">No celular, em Atalhos, o "Bater ponto" abre a extensão, preenche e aperta Bater Ponto (toque duas vezes).</span>
           <div class="row">
             <span class="hint">
-              Toda batida gera um comprovante: print da página da Ahgora com data, hora e resposta, em Imagens\IlhaBox\Ponto. A IlhaBox nunca apaga esses arquivos.
+              Toda batida gera um comprovante: print da página da Ahgora com data, hora e resposta, em Imagens\IlhaBox\ponto, com nomes como Manha-08h00-02-12-26. A IlhaBox nunca apaga esses arquivos.
             </span>
             <button class="btn ghost" onClick={() => void cmd("ponto_comprovantes").catch((e: Error) => setSaved(e.message))}>
               Abrir comprovantes
