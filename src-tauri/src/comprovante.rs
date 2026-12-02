@@ -1,5 +1,6 @@
 //! Proof of every clock-in: a print of the whole screen right after "Bater Ponto", like Win+PrtSc,
-//! with the Batida Online answer in front and the Windows clock (date and time) in the taskbar.
+//! with the Batida Online answer in front and the Windows clock panel open (Win+Alt+D: date and
+//! time with seconds), which is closed again right after.
 //! Nothing is drawn on the picture; the details go only into the file name and the PNG's text
 //! fields. Saved in Pictures\IlhaBox\ponto and never deleted by the app.
 
@@ -12,21 +13,53 @@ use windows::Win32::Graphics::Gdi::{
     BI_RGB, DIB_RGB_COLORS, HGDIOBJ, MONITORINFO, MONITOR_DEFAULTTONEAREST, SRCCOPY,
 };
 use windows::Win32::System::SystemInformation::GetLocalTime;
-use windows::Win32::UI::WindowsAndMessaging::{IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_D, VK_ESCAPE, VK_LWIN, VK_MENU,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetSystemMetrics, IsIconic, SetForegroundWindow, ShowWindow, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_RESTORE,
+};
 
 pub fn folder() -> PathBuf {
     std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default().join(r"Pictures\IlhaBox\ponto")
 }
 
-/// The whole monitor the browser is on, taskbar clock included, as top-down BGRA.
+fn keys(seq: &[(VIRTUAL_KEY, bool)]) {
+    let list: Vec<INPUT> = seq
+        .iter()
+        .map(|&(vk, up)| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } },
+        })
+        .collect();
+    unsafe {
+        SendInput(&list, std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
+/// Win+Alt+D: the taskbar clock panel with the date and the time to the second.
+fn open_clock() {
+    keys(&[(VK_LWIN, false), (VK_MENU, false), (VK_D, false), (VK_D, true), (VK_MENU, true), (VK_LWIN, true)]);
+}
+
+fn close_clock() {
+    keys(&[(VK_ESCAPE, false), (VK_ESCAPE, true)]);
+}
+
+/// Every monitor (the clock panel sits on the main one, the browser may be on another), as top-down BGRA.
 unsafe fn shoot(hwnd: HWND) -> Option<(u32, u32, Vec<u8>)> {
     let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
     let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-    if !GetMonitorInfoW(mon, &mut mi).as_bool() {
+    let single = GetMonitorInfoW(mon, &mut mi).as_bool() && mi.dwFlags & 1 == 1;
+    let (left, top, w, h) = if single {
+        let r = mi.rcMonitor;
+        (r.left, r.top, r.right - r.left, r.bottom - r.top)
+    } else {
+        (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN), GetSystemMetrics(SM_CYVIRTUALSCREEN))
+    };
+    if w < 100 || h < 100 {
         return None;
     }
-    let r = mi.rcMonitor;
-    let (w, h) = (r.right - r.left, r.bottom - r.top);
     let screen = GetDC(None);
     let mem = CreateCompatibleDC(Some(screen));
     let bmi = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: 40, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() }, ..Default::default() };
@@ -37,7 +70,7 @@ unsafe fn shoot(hwnd: HWND) -> Option<(u32, u32, Vec<u8>)> {
         return None;
     };
     let old = SelectObject(mem, HGDIOBJ(bmp.0));
-    let ok = BitBlt(mem, 0, 0, w, h, Some(screen), r.left, r.top, SRCCOPY).is_ok();
+    let ok = BitBlt(mem, 0, 0, w, h, Some(screen), left, top, SRCCOPY).is_ok();
     let pixels = ok.then(|| std::slice::from_raw_parts(bits as *const u8, (w * h * 4) as usize).to_vec());
     SelectObject(mem, old);
     let _ = DeleteObject(HGDIOBJ(bmp.0));
@@ -71,9 +104,17 @@ pub fn save(hwnd: HWND, status: &str, answer: &str) -> Option<PathBuf> {
         }
         let _ = SetForegroundWindow(hwnd);
     }
-    thread::sleep(Duration::from_millis(350));
+    thread::sleep(Duration::from_millis(300));
+    open_clock();
+    thread::sleep(Duration::from_millis(900));
     let t = unsafe { GetLocalTime() };
-    let (w, h, px) = unsafe { shoot(hwnd) }?;
+    let shot = unsafe { shoot(hwnd) };
+    close_clock();
+    thread::sleep(Duration::from_millis(250));
+    unsafe {
+        let _ = SetForegroundWindow(hwnd);
+    }
+    let (w, h, px) = shot?;
     let quando = format!("{:02}/{:02}/{:04} {:02}:{:02}:{:02}", t.wDay, t.wMonth, t.wYear, t.wHour, t.wMinute, t.wSecond);
     let notes = [
         ("Title", if status == "teste" { "Teste do comprovante (nenhum ponto foi batido)".to_string() } else { format!("Ponto: {status}") }),
