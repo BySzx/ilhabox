@@ -228,7 +228,7 @@ export function initState(): void {
   on<Agentes>("agentes", setAgentes);
   on<AgenteAviso>("agente-aviso", (a) => {
     setAgenteAviso(a);
-    phone?.vibrate(a.tipo === "esperando" ? 220 : 90);
+    if (a.tipo === "terminou") phone?.vibrate(90);
     window.clearTimeout(avisoT);
     avisoT = window.setTimeout(() => setAgenteAviso(null), a.tipo === "esperando" ? 20_000 : 8000);
   });
