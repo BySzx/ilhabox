@@ -264,6 +264,51 @@ fn texts(ua: &IUIAutomation, doc: &IUIAutomationElement) -> Vec<String> {
     all(ua, doc, UIA_TextControlTypeId.0).iter().filter_map(|e| unsafe { e.CurrentName() }.ok()).map(|b| b.to_string().trim().to_string()).filter(|t| !t.is_empty()).collect()
 }
 
+const WAIT_ANSWER: Duration = Duration::from_secs(45);
+
+/// "Batida registrada com sucesso!" from the address bar (`...#/messages/Batida%20registrada...`).
+fn message_in_url(url: &str) -> Option<String> {
+    let enc = url.split("/messages/").nth(1)?;
+    let bytes = enc.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' if i + 2 < bytes.len() => {
+                match u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or(""), 16) {
+                    Ok(b) => {
+                        out.push(b);
+                        i += 3;
+                        continue;
+                    }
+                    Err(_) => out.push(b'%'),
+                }
+            }
+            b'+' => out.push(b' '),
+            b => out.push(b),
+        }
+        i += 1;
+    }
+    let text = String::from_utf8_lossy(&out).trim().to_string();
+    (!text.is_empty()).then_some(text)
+}
+
+/// New text on the page (read fresh from the window), or the message the page put in its address.
+fn page_answer(ua: &IUIAutomation, hwnd: HWND, before: &[String]) -> Vec<String> {
+    unsafe {
+        let Ok(root) = ua.ElementFromHandle(hwnd) else { return Vec::new() };
+        for e in all(ua, &root, UIA_EditControlTypeId.0) {
+            let url = e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).ok().and_then(|p| p.CurrentValue().ok()).map(|b| b.to_string()).unwrap_or_default();
+            if let Some(m) = message_in_url(&url) {
+                return vec![m];
+            }
+        }
+        let Ok(cond) = ua.CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(UIA_DocumentControlTypeId.0)) else { return Vec::new() };
+        let Ok(doc) = root.FindFirst(TreeScope_Descendants, &cond) else { return Vec::new() };
+        texts(ua, &doc).into_iter().filter(|t| !before.contains(t) && t.chars().count() > 3).collect()
+    }
+}
+
 fn ctrl_w() {
     let key = |vk: VIRTUAL_KEY, up: bool| INPUT {
         r#type: INPUT_KEYBOARD,
@@ -327,7 +372,7 @@ pub fn test_proof() -> Result<Value, String> {
     Ok(json!({ "arquivo": path.display().to_string() }))
 }
 
-/// One clock-in. Blocks for up to ~25 s.
+/// One clock-in. Blocks for up to ~1 min (the provider can be slow).
 pub fn punch() -> Result<Value, String> {
     let (matricula, senha) = read().map_err(|e| format!("Ponto: {e} (Ajustes › Ponto, no PC)"))?;
     let ext = find_extension().ok_or("Não achei a extensão Batida Online da Ahgora no Brave, Chrome ou Edge")?;
@@ -348,15 +393,20 @@ pub fn punch() -> Result<Value, String> {
         b.Invoke().map_err(|e| format!("não consegui apertar Bater Ponto: {}", e.message()))?;
     }
 
-    // The answer is whatever new text the page shows after the click.
+    // The answer is whatever new text the page shows after the click. The provider can take a while,
+    // and the page swaps its document for a "/messages/..." route, so each look starts from the window.
     let start = Instant::now();
     let mut answer: Vec<String> = Vec::new();
-    while answer.is_empty() && start.elapsed() < Duration::from_secs(10) {
+    while answer.is_empty() && start.elapsed() < WAIT_ANSWER {
         thread::sleep(Duration::from_millis(700));
-        answer = texts(&ua, &f.doc).into_iter().filter(|t| !before.contains(t) && t.chars().count() > 3).collect();
+        answer = page_answer(&ua, f.hwnd, &before);
     }
     if answer.is_empty() {
         let proof = crate::comprovante::save(f.hwnd, "sem resposta", "");
+        let late = page_answer(&ua, f.hwnd, &before);
+        if !late.is_empty() {
+            diag::log(&format!("ponto: resposta chegou na hora do print: {}", late.join(" · ")));
+        }
         return finish(false, "Apertei Bater Ponto, mas a página não respondeu; confira na aba que ficou aberta".into(), proof);
     }
     let msg: String = answer.join(" · ").chars().take(160).collect();
@@ -369,4 +419,17 @@ pub fn punch() -> Result<Value, String> {
         ctrl_w();
     }
     finish(!bad, msg, proof)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::message_in_url;
+
+    #[test]
+    fn mensagem_no_endereco() {
+        let u = "chrome-extension://cicgopfednohhlikjdnnkfgikdplefcp/src/browser_action/browser_action.html#/messages/Batida%20registrada%20com%20sucesso!";
+        assert_eq!(message_in_url(u).as_deref(), Some("Batida registrada com sucesso!"));
+        assert_eq!(message_in_url("chrome-extension://x/popup.html#/"), None);
+        assert_eq!(message_in_url("x#/messages/Matr%C3%ADcula%20inv%C3%A1lida").as_deref(), Some("Matrícula inválida"));
+    }
 }
