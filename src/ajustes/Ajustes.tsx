@@ -186,6 +186,10 @@ export function Ajustes(): JSX.Element {
             <input type="checkbox" checked={draft.abrirAoConectar} onChange={(e) => edit(() => setDraft("abrirAoConectar", e.currentTarget.checked))} />
             Abrir a IlhaBox no celular quando ligar o cabo
           </label>
+          <label class="toggle">
+            <input type="checkbox" checked={draft.painelPc} onChange={(e) => edit(() => setDraft("painelPc", e.currentTarget.checked))} />
+            Abrir o painel no PC quando o celular estiver desconectado (bateria acabou, acesso remoto)
+          </label>
           <label class="field">
             Mouse do PC no celular: o celular fica de que lado das telas?
             <select value={draft.mouseLado} onChange={(e) => edit(() => setDraft("mouseLado", e.currentTarget.value))}>

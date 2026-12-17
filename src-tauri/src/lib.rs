@@ -78,6 +78,44 @@ fn show_settings(app: &AppHandle) {
     }
 }
 
+/// The phone panel in a window on the PC, for when the phone is away (dead battery, remote access).
+pub fn show_panel(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("painel") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return;
+    }
+    let _ = tauri::WebviewWindowBuilder::new(app, "painel", tauri::WebviewUrl::App("box.html".into()))
+        .title("IlhaBox · Painel")
+        .inner_size(1120.0, 504.0)
+        .min_inner_size(760.0, 360.0)
+        .build();
+}
+
+/// Opens the PC panel once when the phone has been away for a while; again only after it comes back
+/// and leaves once more.
+fn watch_phone_away(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut away_since: Option<std::time::Instant> = None;
+        let mut opened = false;
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(10));
+            if adb::phone_connected() {
+                away_since = None;
+                opened = false;
+                continue;
+            }
+            let since = *away_since.get_or_insert_with(std::time::Instant::now);
+            if !opened && since.elapsed() > std::time::Duration::from_secs(45) && config::get().painel_pc {
+                opened = true;
+                let a = app.clone();
+                let _ = app.run_on_main_thread(move || show_panel(&a));
+            }
+        }
+    });
+}
+
 #[tauri::command]
 fn box_key(key: tauri::State<Key>) -> String {
     key.0.clone()
@@ -181,16 +219,19 @@ pub fn run() {
             mcp::spawn(app.handle().clone());
             agentes::init(app.handle().clone());
 
+            watch_phone_away(app.handle().clone());
             let open = MenuItem::with_id(app, "open", "Ajustes", true, None::<&str>)?;
+            let panel = MenuItem::with_id(app, "panel", "Painel no PC", true, None::<&str>)?;
             let phone = MenuItem::with_id(app, "phone", "Mostrar no celular", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Sair", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &phone, &quit])?;
+            let menu = Menu::with_items(app, &[&open, &panel, &phone, &quit])?;
             let mut tray = TrayIconBuilder::with_id("ilhabox")
                 .tooltip("IlhaBox")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, ev| match ev.id().as_ref() {
                     "open" => show_settings(app),
+                    "panel" => show_panel(app),
                     "phone" => {
                         let _ = cmd::run(app, "abrir_ilhabox", serde_json::Value::Null);
                     }

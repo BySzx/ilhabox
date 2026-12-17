@@ -1,6 +1,6 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "windows": ["ajustes", "orquestra"],
+  "windows": ["ajustes", "orquestra", "painel"],
   "permissions": ["core:default"]
 }

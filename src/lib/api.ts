@@ -6,6 +6,8 @@ import { createSignal } from "solid-js";
  * runs inside Tauri and asks the key over IPC.
  */
 const inTauri = "__TAURI_INTERNALS__" in window;
+/** The panel running in a window on the PC (not on the phone). */
+export const onPc = inTauri;
 export const demo = new URLSearchParams(location.search).has("demo");
 const base = location.port === "8777" ? "" : "http://127.0.0.1:8777";
 

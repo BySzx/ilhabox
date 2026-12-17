@@ -1,6 +1,6 @@
 import { Activity, Bot, CloudSun, Clock3, Cpu, Download, House, LayoutGrid, MessageCircle, Music, Ticket, Zap } from "lucide-solid";
 import { createEffect, createSignal, For, on, onMount, Show, type JSX } from "solid-js";
-import { cmd, online, phone } from "../lib/api";
+import { cmd, online, phone, onPc } from "../lib/api";
 import { rgba } from "../lib/color";
 import { agenteAviso, agentes, artColor, clock, setAgenteAviso, config, isLunch, length, media, now, onNewMessage, openTicket, paused, running, sys, tag, toast, update } from "../lib/state";
 import { Agentes } from "./pages/Agentes";
@@ -216,7 +216,9 @@ export function App(): JSX.Element {
       <SuggestionCard />
       <Notes />
       <Resting />
-      <Pointer />
+      <Show when={!onPc}>
+        <Pointer />
+      </Show>
 
       <Show when={!online()}>
         <div class="offline">

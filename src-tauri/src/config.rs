@@ -55,6 +55,8 @@ pub struct Config {
     pub meta_min: u32,
     /// Bring the IlhaBox app to the front when the phone is plugged in.
     pub abrir_ao_conectar: bool,
+    /// Open the panel in a window on the PC when the phone is away (dead battery, remote access).
+    pub painel_pc: bool,
     /// Package of the EasyPac app on the phone; empty = found by name when the phone connects.
     pub easypac_pacote: String,
     pub inicio_turno: String,
@@ -110,6 +112,7 @@ impl Default for Config {
             tipos: ["Ticket", "WhatsApp", "Reunião", "Curso", "Dúvida interna", "Outro"].map(String::from).to_vec(),
             meta_min: 8 * 60,
             abrir_ao_conectar: true,
+            painel_pc: true,
             easypac_pacote: String::new(),
             inicio_turno: "08:00".into(),
             fim_turno: "18:00".into(),

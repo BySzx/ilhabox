@@ -19,7 +19,7 @@ export type Config = {
   nome: string; empresa: string; canal: string;
   climaLat: number | null; climaLon: number | null; climaNome: string;
   atalhosOrdem: string[]; atalhosOcultos: string[];
-  atalhos: Atalho[]; modelo: string; tipos: string[]; metaMin: number; abrirAoConectar: boolean;
+  atalhos: Atalho[]; modelo: string; tipos: string[]; metaMin: number; abrirAoConectar: boolean; painelPc: boolean;
   easypacPacote: string; inicioTurno: string; fimTurno: string; mouseLado: string;
   movideskPalavra: string; lembreteMin: number; lembreteLongoMin: number; whatsMin: number; pausarAoTravar: boolean;
   checklists: { nome: string; itens: string[] }[];
@@ -109,7 +109,7 @@ export const running = createMemo(() => entries().find(isRunning) ?? null);
 /** Paused activities, most recently touched first. */
 export const paused = createMemo(() => entries().filter((e) => isPaused(e) && !isLunch(e)).sort((a, b) => lastEnd(b) - lastEnd(a)));
 export const [config, setConfig] = createStore<Config>({
-  nome: "", empresa: "EasyPac", canal: "producao", climaLat: null, climaLon: null, climaNome: "", atalhosOrdem: [], atalhosOcultos: [], atalhos: [], modelo: "", tipos: ["Ticket", "WhatsApp", "Reunião", "Curso", "Dúvida interna", "Outro"], metaMin: 480, abrirAoConectar: true, easypacPacote: "", inicioTurno: "08:00", fimTurno: "18:00", mouseLado: "direita",
+  nome: "", empresa: "EasyPac", canal: "producao", climaLat: null, climaLon: null, climaNome: "", atalhosOrdem: [], atalhosOcultos: [], atalhos: [], modelo: "", tipos: ["Ticket", "WhatsApp", "Reunião", "Curso", "Dúvida interna", "Outro"], metaMin: 480, abrirAoConectar: true, painelPc: true, easypacPacote: "", inicioTurno: "08:00", fimTurno: "18:00", mouseLado: "direita",
   movideskPalavra: "movidesk", lembreteMin: 10, lembreteLongoMin: 120, whatsMin: 2, pausarAoTravar: true, checklists: [],
   juntarPausaMin: 10, buracoMin: 15, regras: ["musica", "whats", "reuniao", "ticket", "noite"], regrasPausaAte: 0,
 });

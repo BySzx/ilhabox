@@ -307,6 +307,10 @@ fn setup(app: &AppHandle, exe: &Path, serial: &str, model: &str, key: &str) -> P
 
 static ADB: parking_lot::Mutex<Option<(PathBuf, String)>> = parking_lot::Mutex::new(None);
 
+pub fn phone_connected() -> bool {
+    ADB.lock().is_some()
+}
+
 /// adb path and serial of the phone in use, for commands coming from the panel.
 pub fn current() -> Result<(PathBuf, String), String> {
     ADB.lock().clone().ok_or_else(|| "nenhum celular conectado".into())

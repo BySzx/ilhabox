@@ -150,8 +150,8 @@ pub fn run(app: &AppHandle, name: &str, args: Value) -> Result<Value, String> {
             open::that(url).map(|_| Value::Null).map_err(|e| e.to_string())
         }
         "abrir_painel_pc" => {
-            let key = crate::server::KEY.get().ok_or("servidor parado")?;
-            open::that(format!("http://127.0.0.1:{}/#k={key}", crate::server::PORT)).map(|_| Value::Null).map_err(|e| e.to_string())
+            let a = app.clone();
+            app.run_on_main_thread(move || crate::show_panel(&a)).map(|_| Value::Null).map_err(|e| e.to_string())
         }
         "update_install" => update::install(app.clone()),
         "update_check" => update::check_now(app.clone()),
