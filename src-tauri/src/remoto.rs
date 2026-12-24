@@ -198,7 +198,7 @@ fn tick() {
                 Ok(s) => {
                     let s = Arc::new(s);
                     *LISTEN.lock() = Some(Listening { ip, server: s.clone() });
-                    let _ = thread::Builder::new().name("remoto-http".into()).spawn(move || serve(&s));
+                    let _ = thread::Builder::new().name("remoto-http".into()).spawn(move || serve(s));
                     diag::log(&format!("remoto: ouvindo em {ip}:{PORT}"));
                     String::new()
                 }
@@ -214,9 +214,15 @@ fn tick() {
     publish();
 }
 
-fn serve(server: &Server) {
+/// tiny_http stops accepting on the first accept error (sleep, network change): forget the server
+/// then, and the next tick (≤ 30 s) opens the port again.
+fn serve(server: Arc<Server>) {
     for req in server.incoming_requests() {
         thread::spawn(move || handle(req));
+    }
+    let mut g = LISTEN.lock();
+    if g.as_ref().is_some_and(|l| Arc::ptr_eq(&l.server, &server)) {
+        *g = None;
     }
 }
 
