@@ -19,6 +19,8 @@ pub enum PtyEvent {
 }
 
 pub type Sink = Box<dyn Fn(PtyEvent) + Send + Sync>;
+/// A viewer added with `tap`: its id, the recent output and the terminal size (cols, rows).
+pub type Tap = (u64, Vec<u8>, (u16, u16));
 
 const DSR: &[u8] = b"[6n";
 
@@ -229,7 +231,7 @@ impl Ptys {
 
     /// Adds a viewer next to the window's sink. Returns its id, the recent output (from a safe point)
     /// and the terminal size. Same locking as `attach`: no chunk is lost or doubled.
-    pub fn tap(&self, id: &str, sink: Sink) -> Result<(u64, Vec<u8>, (u16, u16)), String> {
+    pub fn tap(&self, id: &str, sink: Sink) -> Result<Tap, String> {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let t = self.get(id)?;
         let buf = t.buf.lock();

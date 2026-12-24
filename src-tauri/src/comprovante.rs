@@ -80,7 +80,7 @@ unsafe fn shoot(hwnd: HWND) -> Option<(u32, u32, Vec<u8>)> {
 }
 
 fn png(w: u32, h: u32, bgra: &[u8], notes: &[(&str, String)]) -> Option<Vec<u8>> {
-    let rgb: Vec<u8> = bgra.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect();
+    let rgb: Vec<u8> = bgra.as_chunks::<4>().0.iter().flat_map(|p| [p[2], p[1], p[0]]).collect();
     let mut out = Vec::new();
     {
         let mut enc = png::Encoder::new(&mut out, w, h);
