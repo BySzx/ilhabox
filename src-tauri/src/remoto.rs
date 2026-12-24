@@ -314,6 +314,10 @@ fn handle(mut req: Request) {
         (true, "/remoto/estado") => json_reply(req, 200, &estado()),
         (true, "/remoto/eventos") => events(req),
         (true, "/remoto/terminal") => terminal(req, &query(&url, "id").unwrap_or_default()),
+        (true, "/remoto/conversa") => {
+            let r = conversa(&query(&url, "id").unwrap_or_default(), query(&url, "v").as_deref());
+            json_reply(req, 200, &r)
+        }
         (false, "/remoto/tecla") => {
             let b = body(&mut req);
             let (id, dados) = (b["id"].as_str().unwrap_or_default(), b["dados"].as_str().unwrap_or_default());
@@ -429,6 +433,22 @@ fn estado() -> Value {
         "pc": pc_name(), "app": APP_NAME, "versao": app.package_info().version.to_string(),
         "orquestra": app.get_webview_window("orquestra").is_some(), "cartoes": cartoes, "fora": fora,
     })
+}
+
+/// The card's conversation from its Claude Code session file; `{igual: true}` when unchanged since `v`.
+fn conversa(card: &str, v: Option<&str>) -> Value {
+    let Some(app) = APP.lock().clone() else { return json!({ "achou": false }) };
+    let doc = crate::orq::orq_load(app);
+    let session = doc["cards"].as_array().and_then(|l| l.iter().find(|c| c["id"] == card)).and_then(|c| c["session"].as_str()).map(str::to_string);
+    let Some(p) = crate::conversa::arquivo(card, session.as_deref()) else { return json!({ "achou": false }) };
+    let versao = crate::conversa::versao(&p);
+    if v == Some(versao.as_str()) {
+        return json!({ "achou": true, "igual": true, "v": versao });
+    }
+    match crate::conversa::ler(&p) {
+        Ok(itens) => json!({ "achou": true, "v": versao, "itens": itens }),
+        Err(_) => json!({ "achou": false }),
+    }
 }
 
 const SSE_HEAD: &str = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-store\r\nConnection: keep-alive\r\nX-Accel-Buffering: no\r\n\r\nretry: 3000\n\n";

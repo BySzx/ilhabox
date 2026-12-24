@@ -126,3 +126,108 @@ textarea:focus { border-color: rgba(255, 255, 255, 0.3); }
   .entrada { border-top: 1px solid var(--line); padding: 6px 10px calc(6px + env(safe-area-inset-bottom)); align-items: center; }
   .entrada textarea { max-height: 64px; }
 }
+
+/* ---------------------------------------------------------------- conversa */
+:root { --ler: #60a5fa; --edit: #34d399; --cmd: #fbbf24; --teste: #a78bfa; --web: #22d3ee; --ajuda: #f472b6; }
+.conversa { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 12px 18px 6px; }
+.trilho { display: flex; flex-direction: column; }
+.t-item { display: grid; grid-template-columns: 26px 1fr; gap: 8px; position: relative; padding-bottom: 12px; width: 100%; text-align: left; }
+.t-item::before { content: ""; position: absolute; left: 12px; top: 14px; bottom: -2px; width: 2px; background: rgba(255, 255, 255, 0.08); }
+.t-agora::before { display: none; }
+.t-pt { width: 12px; height: 12px; border-radius: 50%; margin: 4px 0 0 7px; z-index: 1; }
+.t-conteudo { min-width: 0; }
+.t-quem { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 5px; color: var(--dim); }
+.t-quem.voce { color: var(--claude); }
+.t-voce { font-size: 14.5px; line-height: 1.5; padding: 9px 12px; border-left: 3px solid var(--claude); background: rgba(217, 119, 87, 0.09); border-radius: 0 10px 10px 0; white-space: pre-wrap; word-break: break-word; user-select: text; }
+.t-passo { font-family: var(--mono); font-size: 13px; line-height: 1.45; padding-top: 1px; min-width: 0; word-break: break-word; }
+.t-alvo { opacity: 0.85; }
+.t-mais { opacity: 0.6; font-size: 11px; }
+.t-cartao { min-width: 0; background: #15151b; border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 14px; overflow: hidden; }
+.t-cab { display: flex; justify-content: space-between; padding: 8px 12px; font-size: 12px; color: var(--dim); border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.t-cab b { color: var(--claude); }
+.t-md { padding: 10px 12px; font-size: 14.5px; line-height: 1.55; color: rgba(255, 255, 255, 0.92); user-select: text; word-break: break-word; }
+.t-md > * + * { margin-top: 8px; }
+.t-md h4 { font-size: 13px; color: var(--claude); text-transform: uppercase; letter-spacing: 0.05em; }
+.t-md ul, .t-md ol { padding-left: 18px; }
+.t-md li + li { margin-top: 3px; }
+.t-md li::marker { color: var(--claude); }
+.t-md code { white-space: nowrap; font-family: var(--mono); font-size: 0.86em; background: rgba(255, 255, 255, 0.1); padding: 1px 5px; border-radius: 5px; }
+.t-md pre { font-family: var(--mono); font-size: 12px; background: rgba(0, 0, 0, 0.35); padding: 8px 10px; border-radius: 9px; overflow-x: auto; }
+.t-md b { color: #fff; }
+.t-agora { align-items: center; padding-top: 2px; }
+.t-clawd { display: flex; align-items: center; margin-left: -10px; }
+.t-agora { grid-template-columns: auto 1fr; }
+.t-agora .t-clawd { grid-column: auto; }
+.t-agora-txt { font-size: 14px; font-weight: 700; color: var(--dim); }
+.t-agora-txt.trabalhando { color: var(--claude); }
+.t-agora-txt.esperando { color: var(--amber); }
+.t-agora-txt.pronto { color: var(--green); }
+.t-tempo { font-weight: 500; color: var(--dim); }
+.cartao .linha .clawd2 { flex-shrink: 0; margin-right: 2px; }
+
+/* ---------------------------------------------------------------- clawd */
+.clawd2 { display: block; overflow: visible; }
+.clawd2 g, .clawd2 rect { transform-box: view-box; }
+.clawd2 .colho { transform-box: fill-box; transform-origin: center; animation: piscar 4.6s infinite; }
+.clawd2 .colho.fechado { animation: none; transform: scaleY(0.3); }
+.cpernas-b { opacity: 0; }
+@keyframes piscar { 0%, 94%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.1); } }
+
+.h-parado .colhos { animation: olhar 8s infinite ease-in-out; }
+@keyframes olhar { 0%, 40%, 100% { transform: translateX(0); } 50%, 65% { transform: translateX(-1px); } 75%, 90% { transform: translateX(1px); } }
+
+.h-pensando .colhos { transform: translate(0.5px, -0.6px); }
+.h-pensando .ccorpo { animation: respirar 2.4s infinite ease-in-out; }
+.cponto { animation: ponto 1.2s infinite ease-in-out; opacity: 0.2; }
+@keyframes ponto { 0%, 100% { opacity: 0.2; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-0.8px); } }
+@keyframes respirar { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-0.4px); } }
+
+.h-lendo .colhos { animation: ler 2.2s infinite steps(1); }
+.h-lendo .ccorpo { animation: respirar 2.6s infinite ease-in-out; }
+@keyframes ler { 0% { transform: translate(-1px, 0.6px); } 33% { transform: translate(0, 0.6px); } 66% { transform: translate(1px, 0.6px); } }
+
+.h-escrevendo .colhos { transform: translate(1px, 0.8px); }
+.h-escrevendo .ccorpo { animation: inclinar 1.4s infinite ease-in-out; }
+.clapis { animation: lapis 0.9s infinite ease-in-out; }
+.clinha { transform-origin: 23px 15.6px; animation: linha 1.8s infinite linear; }
+.clinha.l2 { transform-origin: 23px 17.2px; animation-delay: 0.9s; }
+@keyframes lapis { 0%, 100% { transform: translate(-1.5px, 0); } 25% { transform: translate(0, 0.5px); } 50% { transform: translate(1.5px, 0); } 75% { transform: translate(0, 0.5px); } }
+@keyframes linha { 0% { transform: scaleX(0); } 70%, 100% { transform: scaleX(1); } }
+@keyframes inclinar { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(0.4px); } }
+
+.h-rodando .ccorpo { animation: correr 0.32s infinite steps(1); }
+.h-rodando .cpernas-a { animation: pernaA 0.32s infinite steps(1); }
+.h-rodando .cpernas-b { animation: pernaB 0.32s infinite steps(1); }
+.h-rodando .colhos { transform: translateX(1px); }
+.cvel { animation: vento 0.5s infinite linear; }
+@keyframes correr { 0% { transform: translateY(0); } 50% { transform: translateY(-0.7px); } }
+@keyframes pernaA { 0% { opacity: 1; } 50% { opacity: 0; } }
+@keyframes pernaB { 0% { opacity: 0; } 50% { opacity: 1; } }
+@keyframes vento { 0% { transform: translateX(2px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateX(-3px); opacity: 0; } }
+
+.h-testando .clupa { animation: lupa 2s infinite ease-in-out; }
+.h-testando .colhos { animation: seguir 2s infinite ease-in-out; }
+@keyframes lupa { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(-12px, -1px); } }
+@keyframes seguir { 0%, 100% { transform: translateX(1px); } 50% { transform: translateX(-1px); } }
+
+.h-esperando .ccorpo { animation: pular 0.9s infinite cubic-bezier(0.3, 0, 0.4, 1); }
+.h-esperando .cbraco-e, .h-esperando .cbraco-d { animation: acenar 0.45s infinite steps(1); }
+.cexcl { animation: piscaExcl 0.9s infinite steps(1); }
+@keyframes pular { 0%, 100% { transform: translateY(0); } 45% { transform: translateY(-3px); } }
+@keyframes acenar { 0% { transform: translateY(-2px); } 50% { transform: translateY(0); } }
+@keyframes piscaExcl { 0%, 60% { opacity: 1; } 61%, 100% { opacity: 0.25; } }
+
+.h-feliz .ccorpo { animation: pular 1.1s infinite cubic-bezier(0.3, 0, 0.4, 1); }
+.cb { animation: brilho 1.6s infinite ease-in-out; opacity: 0; }
+@keyframes brilho { 0%, 100% { opacity: 0; transform: scale(0.3); } 40% { opacity: 1; transform: scale(1.2); } }
+
+.h-dormindo .ccorpo { animation: dormir 3.2s infinite ease-in-out; transform-origin: 14px 18px; }
+.cz { animation: zzz 2s infinite ease-out; opacity: 0; }
+@keyframes dormir { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(0.94); } }
+@keyframes zzz { 0% { opacity: 0; transform: translate(0, 2px); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(2px, -3px); } }
+
+.h-ajudante .cbraco-d { animation: acenar 0.5s infinite steps(1); }
+.cajuda { animation: chegar 1.6s infinite ease-in-out; }
+@keyframes chegar { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.2px); } }
+
+@media (prefers-reduced-motion: reduce) { .clawd2 * { animation: none !important; } }

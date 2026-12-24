@@ -44,3 +44,27 @@ describe("orquestra remoto", () => {
     expect(t).toBe("────────────\n│ Do you want to proceed?\n────────────");
   });
 });
+
+import { agora, agrupar, md, pedido, type Item } from "./logic";
+
+describe("conversa", () => {
+  const p = (verbo: string, alvo: string, tipo: "ler" | "rodar" = "ler"): Item => ({ t: "passo", tipo, verbo, alvo, ts: "" });
+
+  it("agrupa passos repetidos", () => {
+    const g = agrupar([p("Leu", "a"), p("Leu", "b"), p("Leu", "c"), { t: "claude", texto: "x", ts: "" }, p("Leu", "d"), p("Rodou", "npm", "rodar")]);
+    expect(g.map((x) => x.t)).toEqual(["grupo", "claude", "passo", "passo"]);
+  });
+
+  it("o que o Clawd está fazendo", () => {
+    expect(agora("trabalhando", [p("Rodou", "npm run render", "rodar")])).toEqual({ humor: "rodando", texto: "Rodando um comando" });
+    expect(agora("trabalhando", [{ t: "voce", texto: "oi", ts: "" }]).humor).toBe("pensando");
+    expect(agora("esperando", []).humor).toBe("esperando");
+    expect(agora("parado", []).humor).toBe("dormindo");
+    expect(pedido([p("Rodou", "npm test", "rodar")])).toBe("Quer rodar: npm test");
+  });
+
+  it("markdown seguro", () => {
+    expect(md("## Feito\n- **ok** <b>\n- `x`\n\nfim")).toBe("<h4>Feito</h4><ul><li><b>ok</b> &lt;b&gt;</li><li><code>x</code></li></ul><p>fim</p>");
+    expect(md("a\n```ts\nconst a = 1 < 2;\n```\nb")).toBe("<p>a</p><pre>const a = 1 &lt; 2;</pre><p>b</p>");
+  });
+});

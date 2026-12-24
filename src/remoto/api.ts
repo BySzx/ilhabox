@@ -41,3 +41,9 @@ export function fluxo(rota: string): EventSource {
 export const tecla = (id: string, dados: string) => enviar("/remoto/tecla", { id, dados });
 export const mensagem = (id: string, texto: string) => enviar("/remoto/mensagem", { id, texto });
 export const abrirOrquestra = () => enviar("/remoto/abrir");
+
+export async function buscar<T = unknown>(rota: string): Promise<T> {
+  const r = await fetch(rota, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+  if (!r.ok) throw new Error(`O PC respondeu ${r.status}`);
+  return (await r.json()) as T;
+}

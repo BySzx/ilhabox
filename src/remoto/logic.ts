@@ -89,3 +89,135 @@ export const TECLAS: { nome: string; dados: string }[] = [
   { nome: "2", dados: "2" },
   { nome: "3", dados: "3" },
 ];
+
+export type Humor = "parado" | "pensando" | "lendo" | "escrevendo" | "rodando" | "testando" | "esperando" | "feliz" | "dormindo" | "ajudante";
+
+export type TipoPasso = "ler" | "editar" | "rodar" | "testar" | "web" | "agente" | "outro";
+export type Item =
+  | { t: "voce"; texto: string; ts: string }
+  | { t: "claude"; texto: string; ts: string }
+  | { t: "passo"; tipo: TipoPasso; verbo: string; alvo: string; ts: string };
+export type Grupo = Item | { t: "grupo"; tipo: TipoPasso; verbo: string; passos: Extract<Item, { t: "passo" }>[]; ts: string };
+
+const GERUNDIO: Record<TipoPasso, string> = { ler: "Lendo", editar: "Escrevendo", rodar: "Rodando um comando", testar: "Testando", web: "Pesquisando", agente: "Chamando um ajudante", outro: "Trabalhando" };
+const HUMOR_DO_PASSO: Record<TipoPasso, Humor> = { ler: "lendo", editar: "escrevendo", rodar: "rodando", testar: "testando", web: "lendo", agente: "ajudante", outro: "pensando" };
+
+/** Clawd's scene for a card in a list (state only). */
+export function humorDaFase(f: Fase): Humor {
+  return f === "esperando" ? "esperando" : f === "trabalhando" ? "pensando" : f === "pronto" ? "feliz" : f === "terminal" ? "parado" : "dormindo";
+}
+
+/** Clawd's scene and caption at the end of the conversation: what it is doing right now. */
+export function agora(f: Fase, itens: Item[]): { humor: Humor; texto: string } {
+  if (f === "esperando") return { humor: "esperando", texto: "Esperando você" };
+  if (f === "pronto") return { humor: "feliz", texto: "Pronto" };
+  if (f === "parado" || f === "encerrado") return { humor: "dormindo", texto: f === "parado" ? "Parado" : "Encerrado" };
+  if (f === "terminal") return { humor: "parado", texto: "Terminal" };
+  const u = itens[itens.length - 1];
+  if (u?.t === "passo") return { humor: HUMOR_DO_PASSO[u.tipo], texto: GERUNDIO[u.tipo] };
+  return { humor: "pensando", texto: "Pensando…" };
+}
+
+const INFINITIVO: Record<string, string> = { Leu: "ler", Editou: "editar", Criou: "criar", Rodou: "rodar", Testou: "rodar", Buscou: "buscar", Procurou: "procurar", Abriu: "abrir", Pesquisou: "pesquisar", Usou: "usar" };
+
+/** What a waiting agent asks permission for: its last step. */
+export function pedido(itens: Item[]): string {
+  const u = itens[itens.length - 1];
+  if (u?.t !== "passo") return "";
+  const v = INFINITIVO[u.verbo];
+  return v ? `Quer ${v}${u.alvo ? `: ${u.alvo}` : ""}` : `${u.verbo}${u.alvo ? `: ${u.alvo}` : ""}`;
+}
+
+const PLURAL: Record<string, string> = {
+  Leu: "arquivos", Editou: "arquivos", Criou: "arquivos", Rodou: "comandos", Testou: "testes", Buscou: "buscas", Procurou: "buscas",
+  Abriu: "páginas", Pesquisou: "pesquisas", Usou: "ferramentas",
+};
+
+export function nomeDoGrupo(verbo: string, n: number): string {
+  return `${verbo} ${n} ${PLURAL[verbo] ?? "vezes"}`;
+}
+
+/** Three or more steps of the same kind in a row become one line ("Leu 12 arquivos"). */
+export function agrupar(itens: Item[]): Grupo[] {
+  const out: Grupo[] = [];
+  let i = 0;
+  while (i < itens.length) {
+    const a = itens[i];
+    if (a.t !== "passo") {
+      out.push(a);
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < itens.length && itens[j].t === "passo" && (itens[j] as typeof a).verbo === a.verbo) j++;
+    const run = itens.slice(i, j) as Extract<Item, { t: "passo" }>[];
+    if (run.length >= 3) out.push({ t: "grupo", tipo: a.tipo, verbo: a.verbo, passos: run, ts: a.ts });
+    else out.push(...run);
+    i = j;
+  }
+  return out;
+}
+
+export function hora(ts: string): string {
+  const d = new Date(ts);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+}
+
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+function inline(s: string): string {
+  return esc(s)
+    .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>");
+}
+
+/** The little Markdown Claude writes (titles, lists, bold, code), as safe HTML. */
+export function md(texto: string): string {
+  const out: string[] = [];
+  const partes = texto.split(/```[^\n]*\n?/);
+  partes.forEach((parte, k) => {
+    if (k % 2 === 1) {
+      out.push(`<pre>${esc(parte.replace(/\n$/, ""))}</pre>`);
+      return;
+    }
+    let lista: "ul" | "ol" | null = null;
+    let par: string[] = [];
+    const fecharPar = () => {
+      if (par.length) out.push(`<p>${par.join("<br>")}</p>`);
+      par = [];
+    };
+    const fecharLista = () => {
+      if (lista) out.push(`</${lista}>`);
+      lista = null;
+    };
+    for (const linha of parte.split("\n")) {
+      const t = linha.trim();
+      const h = /^#{1,4}\s+(.*)$/.exec(t);
+      const ul = /^[-*•]\s+(.*)$/.exec(t);
+      const ol = /^\d+[.)]\s+(.*)$/.exec(t);
+      if (!t) {
+        fecharPar();
+        fecharLista();
+      } else if (h) {
+        fecharPar();
+        fecharLista();
+        out.push(`<h4>${inline(h[1])}</h4>`);
+      } else if (ul || ol) {
+        fecharPar();
+        const tipo = ul ? "ul" : "ol";
+        if (lista !== tipo) {
+          fecharLista();
+          out.push(`<${tipo}>`);
+          lista = tipo;
+        }
+        out.push(`<li>${inline((ul ?? ol)![1])}</li>`);
+      } else {
+        fecharLista();
+        par.push(inline(t));
+      }
+    }
+    fecharPar();
+    fecharLista();
+  });
+  return out.join("");
+}

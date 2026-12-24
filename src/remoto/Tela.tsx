@@ -4,7 +4,7 @@ import { createEffect, createSignal, onCleanup, onMount, Show, type JSX } from "
 import { fluxo } from "./api";
 import { fonteQueCabe, textoDaTela } from "./logic";
 
-export type Modo = "texto" | "terminal";
+export type Modo = "conversa" | "texto" | "terminal";
 
 const dec = (b64: string): Uint8Array => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 

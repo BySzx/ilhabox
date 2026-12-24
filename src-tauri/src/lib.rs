@@ -17,6 +17,7 @@ mod clima_fontes;
 mod cmd;
 mod comprovante;
 mod config;
+mod conversa;
 mod diag;
 mod fast;
 mod lyrics;

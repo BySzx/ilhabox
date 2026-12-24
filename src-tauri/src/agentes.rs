@@ -21,6 +21,9 @@ pub struct Agente {
     /// What it asked for when waiting, or the last prompt it got.
     pub detalhe: String,
     pub inicio_tarefa: i64,
+    /// Claude Code's session file (`transcript_path`), for the conversation on the phone.
+    #[serde(skip)]
+    pub transcript: String,
 }
 
 static APP: Mutex<Option<AppHandle>> = Mutex::new(None);
@@ -72,7 +75,11 @@ pub fn on_hook(v: &Value, card: Option<&str>) {
                 desde: now,
                 detalhe: String::new(),
                 inicio_tarefa: now,
+                transcript: String::new(),
             });
+            if let Some(t) = v["transcript_path"].as_str() {
+                a.transcript = t.to_string();
+            }
             if let Some(c) = card {
                 a.cartao = c.to_string();
             }
@@ -124,6 +131,11 @@ pub fn on_hook(v: &Value, card: Option<&str>) {
         bus::send("agente-aviso", json!({ "tipo": tipo, "quem": quem, "texto": texto, "sessao": a.sessao, "cartao": a.cartao, "ts": now }), false);
     }
     publish();
+}
+
+/// Session file of the latest Claude seen in this card.
+pub fn transcript_of(card: &str) -> Option<String> {
+    LIST.lock().as_ref()?.values().filter(|a| a.cartao == card && !a.transcript.is_empty()).max_by_key(|a| a.desde).map(|a| a.transcript.clone())
 }
 
 /// Every Claude this PC knows about, with the card names filled in.

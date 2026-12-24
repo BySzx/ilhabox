@@ -1,7 +1,9 @@
-import { ChevronLeft, Minus, Monitor, Plus, Send, SquareTerminal, Text } from "lucide-solid";
+import { ChevronLeft, MessageSquare, Minus, Monitor, Plus, Send, SquareTerminal, Text } from "lucide-solid";
 import { createMemo, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
-import { abrirOrquestra, cartaoInicial, fluxo, mensagem, ponte, tecla, token } from "./api";
-import { desde, FASE_NOME, ordenar, papelNome, TECLAS, type Aviso, type Cartao, type Estado } from "./logic";
+import { abrirOrquestra, buscar, cartaoInicial, fluxo, mensagem, ponte, tecla, token } from "./api";
+import { Clawd } from "./Clawd";
+import { Conversa } from "./Conversa";
+import { desde, FASE_NOME, humorDaFase, ordenar, papelNome, pedido, TECLAS, type Aviso, type Cartao, type Estado, type Item } from "./logic";
 import { Tela, type Modo } from "./Tela";
 
 type Conexao = "conectando" | "ok" | "caiu" | "negado";
@@ -128,6 +130,7 @@ export function App(): JSX.Element {
                 {(c) => (
                   <button class="cartao" classList={{ [c.fase]: true }} onClick={() => setAberto(c.id)}>
                     <div class="linha">
+                      <Clawd humor={humorDaFase(c.fase)} tamanho={42} />
                       <b class="nome">{c.nome || "Agente"}</b>
                       <Show when={papelNome(c.papel)}>
                         <span class="papel">{papelNome(c.papel)}</span>
@@ -172,7 +175,7 @@ export function App(): JSX.Element {
         }
       >
         <Show when={atual()} fallback={<Sumiu voltar={() => setAberto("")} />}>
-          {(c) => <Detalhe cartao={c()} voltar={() => setAberto("")} avisar={avisar} />}
+          {(c) => <Detalhe cartao={c()} voltar={() => setAberto("")} avisar={avisar} agora={agora()} />}
         </Show>
       </Show>
 
@@ -214,9 +217,35 @@ function Sumiu(props: { voltar: () => void }): JSX.Element {
   );
 }
 
-function Detalhe(props: { cartao: Cartao; voltar: () => void; avisar: (t: string) => void }): JSX.Element {
+function Detalhe(props: { cartao: Cartao; voltar: () => void; avisar: (t: string) => void; agora: number }): JSX.Element {
   const c = () => props.cartao;
-  const [modo, setModo] = createSignal<Modo>(ler("modo", window.innerWidth > window.innerHeight ? "terminal" : "texto"));
+  const claude = c().tipo === "claude";
+  const salvo = ler<Modo>("modo", "conversa");
+  const [modo, setModo] = createSignal<Modo>(claude ? salvo : salvo === "terminal" ? "terminal" : "texto");
+  const [conv, setConv] = createSignal<{ itens: Item[]; achou: boolean; v: string }>({ itens: [], achou: true, v: "" });
+  onMount(() => {
+    if (!claude) return;
+    let parar = false;
+    let espera = 0;
+    const puxar = async () => {
+      if (parar) return;
+      if (document.visibilityState === "visible") {
+        try {
+          const r = await buscar<{ achou: boolean; igual?: boolean; v?: string; itens?: Item[] }>(`/remoto/conversa?id=${encodeURIComponent(c().id)}&v=${encodeURIComponent(conv().v)}`);
+          if (!r.achou) setConv({ itens: [], achou: false, v: "" });
+          else if (!r.igual) setConv({ itens: r.itens ?? [], achou: true, v: r.v ?? "" });
+        } catch {
+          /* sem conexão: tenta de novo */
+        }
+      }
+      espera = window.setTimeout(() => void puxar(), 2000);
+    };
+    void puxar();
+    onCleanup(() => {
+      parar = true;
+      window.clearTimeout(espera);
+    });
+  });
   const [zoom, setZoom] = createSignal<number>(ler("zoom", 1));
   const [envio, setEnvio] = createSignal<"mensagem" | "digitar">(c().tipo === "claude" ? "mensagem" : "digitar");
   const [texto, setTexto] = createSignal("");
@@ -261,6 +290,11 @@ function Detalhe(props: { cartao: Cartao; voltar: () => void; avisar: (t: string
         </div>
         <span class="grow" />
         <div class="seg">
+          <Show when={claude}>
+            <button classList={{ on: modo() === "conversa" }} aria-label="Ver a conversa" onClick={() => trocarModo("conversa")}>
+              <MessageSquare size={16} />
+            </button>
+          </Show>
           <button classList={{ on: modo() === "texto" }} aria-label="Ver como texto" onClick={() => trocarModo("texto")}>
             <Text size={16} />
           </button>
@@ -280,7 +314,7 @@ function Detalhe(props: { cartao: Cartao; voltar: () => void; avisar: (t: string
 
       <Show when={c().fase === "esperando"}>
         <div class="aprovar">
-          <span>{c().detalhe || "O agente está esperando você responder."}</span>
+          <span>{pedido(conv().itens) || c().detalhe || "O agente está esperando você responder."}</span>
           <div class="linha">
             <button class="btn verde" onClick={() => apertar("1")}>
               Sim
@@ -296,17 +330,24 @@ function Detalhe(props: { cartao: Cartao; voltar: () => void; avisar: (t: string
       </Show>
 
       <Show
-        when={temTela()}
+        when={modo() === "conversa"}
         fallback={
-          <div class="vazio">
-            Este terminal não está rodando agora. Abrir a Orquestra no PC retoma os agentes que estavam rodando.
-            <button class="btn" onClick={() => void abrirOrquestra().then(() => props.avisar("Abrindo no PC…"), (e: Error) => props.avisar(e.message))}>
-              Abrir no PC
-            </button>
-          </div>
+          <Show
+            when={temTela()}
+            fallback={
+              <div class="vazio">
+                Este terminal não está rodando agora. Abrir a Orquestra no PC retoma os agentes que estavam rodando.
+                <button class="btn" onClick={() => void abrirOrquestra().then(() => props.avisar("Abrindo no PC…"), (e: Error) => props.avisar(e.message))}>
+                  Abrir no PC
+                </button>
+              </div>
+            }
+          >
+            <Tela id={c().id} modo={modo()} zoom={zoom()} onVivo={setVivo} />
+          </Show>
         }
       >
-        <Tela id={c().id} modo={modo()} zoom={zoom()} onVivo={setVivo} />
+        <Conversa itens={conv().itens} achou={conv().achou} fase={c().fase} desde={c().desde} agoraMs={props.agora} />
       </Show>
 
       <Show when={vivo() && c().vivo}>
