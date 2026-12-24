@@ -35,7 +35,7 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Tests (remoto, pty)
         working-directory: src-tauri
-        run: cargo test --lib -- remoto:: pty::
+        run: 'cargo test --lib -- remoto:: pty::'
 
   android:
     runs-on: ubuntu-latest
