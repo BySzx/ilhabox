@@ -153,6 +153,11 @@ pub fn run(app: &AppHandle, name: &str, args: Value) -> Result<Value, String> {
             let a = app.clone();
             app.run_on_main_thread(move || crate::show_panel(&a)).map(|_| Value::Null).map_err(|e| e.to_string())
         }
+        "remoto" => Ok(crate::remoto::status()),
+        "remoto_ligar" => crate::remoto::set_on(true),
+        "remoto_desligar" => crate::remoto::set_on(false),
+        "remoto_codigo" => crate::remoto::new_code(),
+        "remoto_remover" => crate::remoto::remove(&str_arg(&args, "id")),
         "update_install" => update::install(app.clone()),
         "update_check" => update::check_now(app.clone()),
         _ => Err(format!("comando desconhecido: {name}")),

@@ -73,7 +73,7 @@ export async function connect(): Promise<void> {
     const all = JSON.parse((e as MessageEvent<string>).data) as Record<string, unknown>;
     for (const [topic, v] of Object.entries(all)) fire(topic, v);
   });
-  for (const topic of ["media", "media-art", "whats", "whats-history", "work", "config", "phone", "update", "server", "sugestao", "pc", "clima", "ponto", "mouse-servico", "sys", "celular-bateria", "ticket-aberto", "agentes", "agente-aviso"]) {
+  for (const topic of ["media", "media-art", "whats", "whats-history", "work", "config", "phone", "update", "server", "sugestao", "pc", "clima", "ponto", "mouse-servico", "sys", "celular-bateria", "ticket-aberto", "agentes", "agente-aviso", "remoto"]) {
     es.addEventListener(topic, (e) => fire(topic, JSON.parse((e as MessageEvent<string>).data)));
   }
   es.onerror = () => setOnline(false);

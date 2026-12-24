@@ -8,3 +8,7 @@ android/build
 android/app/build
 android/local.properties
 *.key
+remoto-android/.gradle
+remoto-android/build
+remoto-android/app/build
+remoto-android/local.properties

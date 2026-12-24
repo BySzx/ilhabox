@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, Check, MapPin, Monitor, Plus, Search, Smartphone, T
 import { createEffect, createSignal, For, on, onMount, Show, type JSX } from "solid-js";
 import { createStore, reconcile, unwrap } from "solid-js/store";
 import { cmd, online } from "../lib/api";
+import { Remoto } from "./Remoto";
 import { clima, config, entryText, mouseService, phoneState, ponto, update, type Atalho, type Config } from "../lib/state";
 
 const STATUS: Record<string, string> = {
@@ -464,6 +465,8 @@ export function Ajustes(): JSX.Element {
             <span class="hint">{regrasMsg()}</span>
           </div>
         </section>
+
+        <Remoto />
 
         <section class="box">
           <h2>Ponto (Ahgora · Batida Online)</h2>

@@ -24,6 +24,7 @@ mod media;
 mod mouse;
 mod pc;
 mod print;
+mod remoto;
 mod ponto;
 mod server;
 mod sys;
@@ -217,6 +218,7 @@ pub fn run() {
             app.manage(std::sync::Arc::new(android::Android::default()));
             hooks::spawn(app.handle().clone());
             mcp::spawn(app.handle().clone());
+            remoto::spawn(app.handle().clone());
             agentes::init(app.handle().clone());
 
             watch_phone_away(app.handle().clone());

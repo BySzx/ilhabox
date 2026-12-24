@@ -5,7 +5,7 @@ use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, Pt
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
@@ -32,6 +32,8 @@ struct Term {
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     buf: Mutex<VecDeque<u8>>,
     sink: Mutex<Arc<Sink>>,
+    /// Extra viewers (the phone): they get the same events as the window, without replacing it.
+    taps: Mutex<Vec<(u64, Arc<Sink>)>>,
     alive: AtomicBool,
     /// The buffer has dropped its oldest bytes at least once (its start may be mid-line).
     cut: AtomicBool,
@@ -46,6 +48,10 @@ struct Term {
 impl Term {
     fn emit(&self, e: PtyEvent) {
         let s = self.sink.lock().clone();
+        let taps: Vec<Arc<Sink>> = self.taps.lock().iter().map(|(_, t)| t.clone()).collect();
+        for t in taps {
+            t(e.clone());
+        }
         s(e);
     }
     fn close(&self) {
@@ -114,6 +120,7 @@ impl Ptys {
             killer: Mutex::new(child.clone_killer()),
             buf: Mutex::new(VecDeque::new()),
             sink: Mutex::new(Arc::new(sink)),
+            taps: Mutex::new(Vec::new()),
             alive: AtomicBool::new(true),
             cut: AtomicBool::new(false),
             exit: Mutex::new(None),
@@ -218,6 +225,29 @@ impl Ptys {
         *t.sink.lock() = Arc::new(sink);
         let all: Vec<u8> = buf.iter().copied().collect();
         Ok(safe_start(&all, t.cut.load(Ordering::SeqCst)).to_vec())
+    }
+
+    /// Adds a viewer next to the window's sink. Returns its id, the recent output (from a safe point)
+    /// and the terminal size. Same locking as `attach`: no chunk is lost or doubled.
+    pub fn tap(&self, id: &str, sink: Sink) -> Result<(u64, Vec<u8>, (u16, u16)), String> {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let t = self.get(id)?;
+        let buf = t.buf.lock();
+        let n = NEXT.fetch_add(1, Ordering::SeqCst);
+        t.taps.lock().push((n, Arc::new(sink)));
+        let all: Vec<u8> = buf.iter().copied().collect();
+        let size = *t.size.lock();
+        Ok((n, safe_start(&all, t.cut.load(Ordering::SeqCst)).to_vec(), size))
+    }
+
+    pub fn untap(&self, id: &str, tap: u64) {
+        if let Ok(t) = self.get(id) {
+            t.taps.lock().retain(|(n, _)| *n != tap);
+        }
+    }
+
+    pub fn size(&self, id: &str) -> Option<(u16, u16)> {
+        self.map.lock().get(id).map(|t| *t.size.lock())
     }
 
     /// Exit code when the process has ended (None while running or unknown).
@@ -385,6 +415,27 @@ mod tests {
         assert!(String::from_utf8_lossy(&out).contains("depois-888"));
         assert!(p.tail("e", 4096).contains("depois-888"));
         p.kill("e");
+    }
+
+    #[test]
+    fn espiao_recebe_junto_com_a_janela() {
+        let p = Ptys::default();
+        let (s, rx) = sink();
+        p.spawn("t", "cmd.exe", &[], &cwd(), 80, 24, s).unwrap();
+        std::thread::sleep(Duration::from_millis(800));
+        p.write("t", b"echo antes-321\r\n").unwrap();
+        wait_for(&rx, 10, |o, _| String::from_utf8_lossy(o).matches("antes-321").count() >= 2);
+        let (s2, rx2) = sink();
+        let (n, buf, size) = p.tap("t", s2).unwrap();
+        assert!(String::from_utf8_lossy(&buf).contains("antes-321"));
+        assert_eq!(size, (80, 24));
+        p.write("t", b"echo depois-654\r\n").unwrap();
+        let (janela, _) = wait_for(&rx, 10, |o, _| String::from_utf8_lossy(o).contains("depois-654"));
+        let (celular, _) = wait_for(&rx2, 10, |o, _| String::from_utf8_lossy(o).contains("depois-654"));
+        assert!(String::from_utf8_lossy(&janela).contains("depois-654"));
+        assert!(String::from_utf8_lossy(&celular).contains("depois-654"));
+        p.untap("t", n);
+        p.kill("t");
     }
 
     #[test]

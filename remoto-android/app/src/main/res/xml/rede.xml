@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The PCs are reached by their Tailscale address (100.x.y.z or *.ts.net): the tunnel itself is
+     encrypted (WireGuard), so plain HTTP inside it is fine. Nothing else is ever loaded. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

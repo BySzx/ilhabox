@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Orquestra</title>
+<style>
+  :root { --bg: #0b0b0f; --line: rgba(255,255,255,.09); --dim: rgba(255,255,255,.55); --claude: #d97757; --green: #34d399; --red: #f87171; --amber: #fbbf24; color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { background: var(--bg); color: #fff; font-family: system-ui, sans-serif; font-size: 15px; }
+  body { padding: 18px 14px 40px; max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 22px; display: flex; align-items: baseline; gap: 8px; }
+  h1 small { font-size: 12px; color: var(--dim); font-weight: 400; }
+  h2 { font-size: 14px; color: var(--dim); margin: 22px 0 10px; }
+  p, li { color: var(--dim); line-height: 1.55; font-size: 13.5px; }
+  ol { padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+  b { color: #fff; }
+  button { font: inherit; color: inherit; border: 0; background: none; }
+  .pc { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 14px; border-radius: 14px; background: rgba(255,255,255,.05); border: 1px solid var(--line); margin-bottom: 10px; }
+  .pc:active { background: rgba(255,255,255,.1); }
+  .pc .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .pc .nome { font-weight: 700; font-size: 16px; }
+  .pc .sub { font-size: 12.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ponto { width: 10px; height: 10px; border-radius: 50%; background: var(--dim); flex-shrink: 0; }
+  .ponto.ok { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .ponto.ruim { background: var(--red); }
+  .ponto.espera { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+  .tirar { padding: 8px 10px; border-radius: 9px; color: var(--dim); font-size: 13px; }
+  .tirar:active { background: rgba(248,113,113,.15); color: var(--red); }
+  form { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 14px; border: 1px solid var(--line); }
+  label { display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; color: var(--dim); font-weight: 600; }
+  input { font: inherit; color: #fff; background: rgba(255,255,255,.07); border: 1px solid var(--line); border-radius: 11px; height: 46px; padding: 0 13px; outline: none; }
+  input:focus { border-color: rgba(255,255,255,.3); }
+  input.codigo { font-family: ui-monospace, monospace; font-size: 22px; letter-spacing: .3em; }
+  .btn { height: 46px; border-radius: 12px; background: var(--claude); color: #fff; font-weight: 700; }
+  .btn:disabled { opacity: .5; }
+  .btn.cinza { background: rgba(255,255,255,.1); height: 38px; padding: 0 14px; font-size: 13.5px; }
+  .erro { color: var(--red); font-size: 13.5px; line-height: 1.5; }
+  .faixa { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 14px; background: rgba(251,191,36,.1); border: 1px solid rgba(251,191,36,.3); margin-top: 14px; }
+  .faixa p { flex: 1; color: #fff; }
+  .vazio { padding: 18px 0 4px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+  <h1>Orquestra <small id="versao"></small></h1>
+
+  <div class="faixa" id="erro-faixa" hidden><p id="erro-texto"></p></div>
+  <div class="faixa" id="perm-notif" hidden>
+    <p>Libere as notificações para saber quando um agente precisar de você.</p>
+    <button class="btn cinza" id="liberar-notif">Liberar</button>
+  </div>
+  <div class="faixa" id="perm-bateria" hidden>
+    <p>Deixe o app rodar em segundo plano, senão o Android corta os avisos com a tela desligada.</p>
+    <button class="btn cinza" id="liberar-bateria">Permitir</button>
+  </div>
+
+  <h2>Seus PCs</h2>
+  <div id="lista"></div>
+  <p class="vazio" id="vazio" hidden>Nenhum PC pareado ainda.</p>
+
+  <h2>Adicionar PC</h2>
+  <form id="form">
+    <ol>
+      <li>Ligue o <b>Tailscale</b> neste celular e no PC, na mesma conta.</li>
+      <li>No PC: <b>Ajustes → Orquestra no seu celular → Gerar código</b>.</li>
+      <li>Digite aqui o endereço e o código que aparecem lá.</li>
+    </ol>
+    <label>Endereço do PC no Tailscale
+      <input id="endereco" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="100.101.102.103" />
+    </label>
+    <label>Código
+      <input id="codigo" class="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000" />
+    </label>
+    <p class="erro" id="form-erro" hidden></p>
+    <button class="btn" id="parear" type="submit">Parear</button>
+  </form>
+
+<script>
+  const app = window.OrqRemoto;
+  const $ = (id) => document.getElementById(id);
+
+  const erro = new URLSearchParams(location.hash.slice(1)).get("erro");
+  if (erro) { $("erro-texto").textContent = erro; $("erro-faixa").hidden = false; }
+  history.replaceState(null, "", location.pathname);
+  $("versao").textContent = app ? "v" + app.versao() : "";
+  try { $("endereco").value = localStorage.getItem("ultimo-endereco") || ""; } catch (e) {}
+
+  function desenhar() {
+    if (!app) return;
+    const pcs = JSON.parse(app.pcs());
+    const lista = $("lista");
+    lista.replaceChildren();
+    $("vazio").hidden = pcs.length > 0;
+    for (const pc of pcs) {
+      const b = document.createElement("button");
+      b.className = "pc";
+      const ponto = document.createElement("span");
+      const espera = pc.resumo && pc.resumo.includes("esperando");
+      ponto.className = "ponto " + (pc.estado === "conectado" ? (espera ? "espera" : "ok") : pc.estado === "conectando…" ? "" : "ruim");
+      const info = document.createElement("span");
+      info.className = "info";
+      const nome = document.createElement("span");
+      nome.className = "nome";
+      nome.textContent = pc.nome;
+      const sub = document.createElement("span");
+      sub.className = "sub";
+      const estado = pc.estado === "conectado" ? (pc.resumo || "conectado · nenhum agente trabalhando") : pc.estado;
+      sub.textContent = (pc.app || "") + " · " + estado;
+      info.append(nome, sub);
+      const tirar = document.createElement("span");
+      tirar.className = "tirar";
+      tirar.textContent = "Remover";
+      tirar.onclick = (e) => {
+        e.stopPropagation();
+        if (confirm("Remover " + pc.nome + " deste celular? Para usar de novo, será preciso parear outra vez.")) { app.remover(pc.id); setTimeout(desenhar, 200); }
+      };
+      b.append(ponto, info, tirar);
+      b.onclick = () => app.abrir(pc.id);
+      lista.append(b);
+    }
+  }
+
+  function permissoes() {
+    if (!app) return;
+    const p = JSON.parse(app.permissoes());
+    const temPc = JSON.parse(app.pcs()).length > 0;
+    $("perm-notif").hidden = p.notificacoes !== false;
+    $("perm-bateria").hidden = !temPc || p.bateria !== false;
+  }
+
+  $("liberar-notif").onclick = () => app.pedirNotificacoes();
+  $("liberar-bateria").onclick = () => app.pedirBateria();
+
+  window.__pareado = (r) => {
+    $("parear").disabled = false;
+    $("parear").textContent = "Parear";
+    if (!r.ok) { $("form-erro").textContent = r.erro; $("form-erro").hidden = false; return; }
+    $("codigo").value = "";
+    $("form-erro").hidden = true;
+    desenhar();
+    permissoes();
+    app.abrir(r.id);
+  };
+
+  $("form").onsubmit = (e) => {
+    e.preventDefault();
+    const endereco = $("endereco").value.trim();
+    const codigo = $("codigo").value.replace(/\D/g, "");
+    if (!endereco || codigo.length !== 6) {
+      $("form-erro").textContent = "Preencha o endereço e o código de 6 números.";
+      $("form-erro").hidden = false;
+      return;
+    }
+    try { localStorage.setItem("ultimo-endereco", endereco); } catch (e) {}
+    $("form-erro").hidden = true;
+    $("parear").disabled = true;
+    $("parear").textContent = "Pareando…";
+    app.parear(endereco, codigo);
+  };
+
+  desenhar();
+  permissoes();
+  setInterval(() => { desenhar(); permissoes(); }, 3000);
+</script>
+</body>
+</html>

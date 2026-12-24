@@ -1,0 +1,45 @@
+name: orquestra-remoto
+
+# The "Orquestra Remoto" phone app (any of the user's phones, over Tailscale). Its screens come from
+# the PCs, so it only needs a new build when remoto-android/ changes. Always at the same address:
+# BySzx/ilhabox-releases › release "orquestra-remoto" › OrquestraRemoto.apk (a prerelease, so it
+# never becomes the "latest" that the PC updater reads).
+on:
+  push:
+    branches: [main]
+    paths: ['remoto-android/**']
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Build
+        working-directory: remoto-android
+        run: gradle --no-daemon assembleRelease
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          repo=BySzx/ilhabox-releases
+          cp remoto-android/app/build/outputs/apk/release/app-release.apk OrquestraRemoto.apk
+          v=$(tr -d ' \r\n' < remoto-android/versao.txt)
+          if ! gh release view orquestra-remoto -R $repo > /dev/null 2>&1; then
+            gh release create orquestra-remoto -R $repo --target main --prerelease \
+              --title 'Orquestra Remoto (celular)' \
+              --notes 'App do celular para acompanhar e comandar a Orquestra da IlhaBox e da Ilha pelo Tailscale. Baixe o OrquestraRemoto.apk no celular e instale.'
+          fi
+          gh release upload orquestra-remoto OrquestraRemoto.apk -R $repo --clobber
+          gh release edit orquestra-remoto -R $repo --title "Orquestra Remoto (celular) · v1.$v"

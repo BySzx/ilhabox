@@ -1,0 +1,57 @@
+name: verificar
+
+# Checks a work branch before it goes to main (main is what ships): Rust lint and tests on Windows,
+# frontend types and tests, and both Android apps compile.
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+      - run: npm ci
+      - run: npm run build
+      - run: npx vitest run --environment node src/remoto
+      - name: Placeholder for the phone app inside the installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force src-tauri/resources | Out-Null
+          New-Item -ItemType File -Force src-tauri/resources/ilhabox.apk | Out-Null
+      - name: Clippy
+        working-directory: src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Tests (remoto, pty)
+        working-directory: src-tauri
+        run: cargo test --lib -- remoto:: pty::
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Orquestra Remoto
+        working-directory: remoto-android
+        run: gradle --no-daemon assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orquestra-remoto-apk
+          path: remoto-android/app/build/outputs/apk/release/app-release.apk

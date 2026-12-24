@@ -38,7 +38,7 @@ pub fn init(app: AppHandle) {
 fn card_name(card: &str) -> Option<String> {
     let app = APP.lock().clone()?;
     let doc = crate::orq::orq_load(app);
-    doc["cards"].as_array()?.iter().find(|c| c["id"] == card)?["title"].as_str().map(str::to_string)
+    doc["cards"].as_array()?.iter().find(|c| c["id"] == card)?["name"].as_str().map(str::to_string)
 }
 
 fn short(s: &str, n: usize) -> String {
@@ -126,13 +126,19 @@ pub fn on_hook(v: &Value, card: Option<&str>) {
     publish();
 }
 
-fn publish() {
+/// Every Claude this PC knows about, with the card names filled in.
+pub fn list() -> Vec<Agente> {
     let mut list: Vec<Agente> = LIST.lock().as_ref().map(|m| m.values().cloned().collect()).unwrap_or_default();
     for a in &mut list {
         if !a.cartao.is_empty() {
             a.nome = card_name(&a.cartao).unwrap_or_default();
         }
     }
+    list
+}
+
+fn publish() {
+    let mut list = list();
     let rank = |f: &str| match f {
         "esperando" => 0,
         "trabalhando" => 1,
