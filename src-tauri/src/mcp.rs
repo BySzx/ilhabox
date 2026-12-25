@@ -542,6 +542,23 @@ pub fn intro(name: &str, role: &str) -> String {
 
 use crate::pty::Ptys;
 
+/// Types a line into a card right away, not queued (whip, answers from the "Esperando você" box,
+/// "Digitar" on the phone): bracketed paste, a pause, then Enter. A fast "\r" right after the text
+/// is swallowed as part of the paste.
+pub fn digitar(app: &AppHandle, card: &str, text: &str) -> Result<(), String> {
+    let p = app.state::<Ptys>();
+    if !p.alive(card) {
+        return Err("Esse agente não está rodando.".into());
+    }
+    p.write(card, format!("\x1b[200~{}\x1b[201~", one_line(text)).as_bytes())?;
+    let (app, card) = (app.clone(), card.to_string());
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        let _ = app.state::<Ptys>().write(&card, b"\r");
+    });
+    Ok(())
+}
+
 /// A message the user typed on the phone, queued like any agent message.
 pub fn from_user(app: &AppHandle, card: &str, text: &str) -> Result<(), String> {
     let w = AppWorld(app.clone());

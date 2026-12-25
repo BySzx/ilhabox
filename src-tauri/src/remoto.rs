@@ -324,7 +324,13 @@ fn handle(mut req: Request) {
             let r = if dados.is_empty() || dados.len() > 8192 {
                 Err("Nada para enviar.".to_string())
             } else {
-                with_app(|app| app.state::<Ptys>().write(id, dados.as_bytes()).map(|_| Value::Null))
+                with_app(|app| {
+                    if dados.len() > 1 && dados.ends_with('\r') {
+                        crate::mcp::digitar(app, id, dados.trim_end_matches('\r')).map(|_| Value::Null)
+                    } else {
+                        app.state::<Ptys>().write(id, dados.as_bytes()).map(|_| Value::Null)
+                    }
+                })
             };
             result_reply(req, r)
         }
